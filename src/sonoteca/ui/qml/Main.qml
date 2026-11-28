@@ -1045,6 +1045,17 @@ ApplicationWindow {
     Binding { target: DragState; property: "inputBlocked"; value: tagEditor.visible || tagEditor.opened || albumLookup.visible || albumLookup.opened }   // también aquí, por si el aviso del propio editor no llega
     TrackMenu { id: trackMenu; onRemoveRequested: (ids) => win.confirmRemoveFromLibrary(ids); onDeleteRequested: (id) => win.confirmDeleteFile(id); onArtistRequested: (id, name) => win.openArtist(id, name); onAlbumRequested: (id) => win.openAlbum(id); onLyricsRequested: (id) => win.showLyrics(id); onEditRequested: (ids) => win.editTags(ids); onListPickerRequested: (ids) => win.showPlaylistPicker(ids) }
     PlaylistMenu { id: playlistMenu; onRenameRequested: (id, name) => win.renamePlaylist(id, name); onDeleteRequested: (id, name) => win.deletePlaylist(id, name) }
+    DropDialog { id: dropDialog }
+    // Archivos o carpetas soltados desde el Finder o el explorador (los arrastres internos de canciones no usan DropArea)
+    DropArea {
+        anchors.fill: parent
+        onDropped: (drop) => {
+            if (!drop.hasUrls || dropDialog.visible) return
+            var list = []
+            for (var i = 0; i < drop.urls.length; i++) list.push(drop.urls[i].toString())
+            dropDialog.openFor(list)
+        }
+    }
     MigrationNoticeDialog { id: migrationNotice }
     NamePrompt { id: namePrompt }
     ConfirmDialog { id: confirmDialog }

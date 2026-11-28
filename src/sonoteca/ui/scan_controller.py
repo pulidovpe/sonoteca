@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QStandardPaths, QStorageInfo, Signal, Slot
 
-from sonoteca.core import scanner
+from sonoteca.core import dropped, scanner
 from sonoteca.core.db import connect
 
 _EXTERNAL_PREFIXES = ("/Volumes/", "/media/", "/run/media/", "/mnt/")
@@ -54,6 +54,9 @@ class ScanController(QObject):
     progress = Signal(int, str)           # archivos revisados, carpeta que se está recorriendo
     scanFinished = Signal("QVariantMap")  # resumen: added, updated, removed, errors, folders, excluded
     scanError = Signal(str)
+    dropProgress = Signal(int, str)         # lo soltado sobre la ventana: archivos revisados, carpeta (señales PROPIAS: ScanDialog no se entera)
+    dropFinished = Signal("QVariantMap")    # resumen: added, updated, errors, excluded e ids (pistas, en el orden soltado)
+    dropError = Signal(str)
 
     def __init__(self, db_path: Path | str | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -115,6 +118,71 @@ class ScanController(QObject):
                 self.scanFinished.emit(totals)
             except Exception as exc:  # noqa: BLE001  (se informa a la interfaz en vez de perderse)
                 self.scanError.emit(f"Error al buscar música: {exc}")
+            finally:
+                self._busy = False
+                self.busyChanged.emit()
+
+        threading.Thread(target=run, daemon=True).start()
+
+    @Slot("QVariantList", result="QVariantMap")
+    def inspectDrop(self, urls: list) -> dict:
+        """Qué hay en lo soltado: canciones, carpetas, nombre propuesto para la lista y si está en un dispositivo externo."""
+        files = dropped.collect(urls)
+        folders = sum(1 for u in urls if dropped.to_path(u).is_dir())
+        parents = {f.parent for f in files}
+        return {"count": len(files), "folders": folders, "name": dropped.default_list_name(urls),
+                "external": any(dropped.is_external(p) for p in parents), "videos": sum(1 for f in files if f.suffix.lower() == ".mp4")}
+
+    @Slot("QVariantList")
+    def addDropped(self, urls: list) -> None:
+        """Agrega a la biblioteca lo soltado (carpetas con subcarpetas y archivos sueltos). Avisa con dropFinished, que trae los ids
+        de las pistas en el orden soltado para que la interfaz cree la lista si se pidió. No usa scanFinished: ScanDialog no debe enterarse."""
+        items = [dropped.to_path(u) for u in urls]
+        if self._busy:
+            self.dropError.emit("Ya hay una búsqueda en curso")
+            return
+        self._busy = True
+        self.busyChanged.emit()
+
+        def run() -> None:
+            totals: dict = {"added": 0, "updated": 0, "errors": 0, "excluded": 0, "ids": []}
+            try:
+                conn = connect(self._db_arg)
+                try:
+                    seen_before = [0]
+                    last = [0.0]
+
+                    def report(count: int, path: Path) -> None:
+                        now = time.monotonic()
+                        if now - last[0] >= 0.1:
+                            last[0] = now
+                            self.dropProgress.emit(seen_before[0] + count, str(path.parent))
+
+                    for folder in (p for p in items if p.is_dir()):
+                        result = scanner.scan(conn, folder, progress=report)
+                        if result.root_excluded:
+                            totals["excluded"] += 1
+                            continue
+                        seen_before[0] += result.total_seen
+                        totals["added"] += result.added
+                        totals["updated"] += result.updated
+                        totals["errors"] += len(result.errors)
+                    loose = dropped.collect([p for p in items if not p.is_dir()])
+                    if loose:
+                        result = scanner.add_files(conn, loose, progress=report)
+                        totals["added"] += result.added
+                        totals["updated"] += result.updated
+                        totals["errors"] += len(result.errors)
+                    for file in dropped.collect(items):
+                        row = conn.execute("SELECT t.id FROM files f JOIN tracks t ON t.file_id = f.id WHERE f.path = ?",
+                                           (str(Path(file).resolve()),)).fetchone()
+                        if row is not None:
+                            totals["ids"].append(row[0])
+                finally:
+                    conn.close()
+                self.dropFinished.emit(totals)
+            except Exception as exc:  # noqa: BLE001  (se informa a la interfaz en vez de perderse)
+                self.dropError.emit(f"Error al agregar la música: {exc}")
             finally:
                 self._busy = False
                 self.busyChanged.emit()

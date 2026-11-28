@@ -33,6 +33,7 @@ ListTrackRow 1.0 ListTrackRow.qml
 NamePrompt 1.0 NamePrompt.qml
 ConfirmDialog 1.0 ConfirmDialog.qml
 MigrationNoticeDialog 1.0 MigrationNoticeDialog.qml
+DropDialog 1.0 DropDialog.qml
 StartupError 1.0 StartupError.qml
 PlaylistPicker 1.0 PlaylistPicker.qml
 PlaylistsPage 1.0 PlaylistsPage.qml

@@ -17,7 +17,7 @@ _WIN_DRIVE_URL = re.compile(r"^/[A-Za-z]:")
 
 def to_path(item: str | Path) -> Path:
     """Ruta local de lo que entrega QML: «file:///…» (con %XX) o una ruta normal."""
-    text = str(item)
+    text = item.toString() if hasattr(item, "toString") else str(item)            # QUrl de QML o texto
     if text.startswith("file:"):
         text = unquote(urlparse(text).path)
         if _WIN_DRIVE_URL.match(text):                 # file:///C:/Música → C:/Música
