@@ -34,10 +34,17 @@ fun buildPlan(
     downloadedHashes: Map<String, String>,
     freeBytes: Long,
     unavailable: Set<String> = emptySet(),
+    waiting: Set<String> = emptySet(),
 ): DownloadPlan {
     val gone = tracks.count { it.uuid in unavailable }
-    val pending = tracks.filter { it.uuid !in unavailable && it.hash.isNotEmpty() && downloadedHashes[it.uuid] != it.hash }
-    val notReady = tracks.count { it.uuid !in unavailable && it.hash.isEmpty() }
+    // `waiting`: el escritorio aún recalcula la huella de la pista (cambió). Aunque el móvil conozca la antigua, bajarla ahora daría
+    // «el archivo cambió»: no se ofrece hasta la próxima sincronización. Si ya está descargada con esa huella, sigue contando como hecha.
+    val pending = tracks.filter {
+        it.uuid !in unavailable && it.uuid !in waiting && it.hash.isNotEmpty() && downloadedHashes[it.uuid] != it.hash
+    }
+    val notReady = tracks.count {
+        it.uuid !in unavailable && (it.hash.isEmpty() || it.uuid in waiting) && downloadedHashes[it.uuid] != it.hash
+    }
     val replacing = pending.count { downloadedHashes.containsKey(it.uuid) }
     val onPhone = tracks.count { downloadedHashes.containsKey(it.uuid) }
     return DownloadPlan(label, tracks.size, pending, replacing, freeBytes, onPhone, notReady, gone)

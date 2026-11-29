@@ -25,6 +25,25 @@ def main() -> None:
     todos = con.execute("SELECT path FROM files WHERE kind = 'audio'").fetchall()
     sin_disco = [r["path"] for r in todos if not os.path.exists(r["path"])]
     print(f"Archivos de audio de la biblioteca que NO existen en el disco: {len(sin_disco)} de {len(todos)}\n")
+    sin_hash, hash_viejo, base_atrasada = 0, [], []
+    for r in con.execute("SELECT path, content_hash, hash_size, hash_mtime_ns, size, mtime_ns FROM files WHERE kind = 'audio'"):
+        try:
+            real = os.stat(r["path"])
+        except OSError:
+            continue
+        if r["content_hash"] is None:
+            sin_hash += 1
+        elif (r["hash_size"], r["hash_mtime_ns"]) != (real.st_size, real.st_mtime_ns):
+            hash_viejo.append(r["path"])   # el archivo cambió después de calcular su huella
+        if (r["size"], r["mtime_ns"]) != (real.st_size, real.st_mtime_ns):
+            base_atrasada.append(r["path"])   # el archivo cambió después del último escaneo del escritorio
+    print("Archivos que SÍ existen, según su huella:")
+    print(f"   sin huella todavía: {sin_hash}")
+    print(f"   con la huella de otra versión del archivo (cambió; el servidor la recalcula): {len(hash_viejo)}")
+    print(f"   con la base por detrás del disco (cambió desde el último escaneo; 'Buscar música' lo refresca): {len(base_atrasada)}")
+    for ruta in (hash_viejo + base_atrasada)[:8]:
+        print("      ", ruta)
+    print()
     print("Listas (en el escritorio / audio / vídeo / archivo ausente / sin huella):")
     for lista in con.execute("SELECT id, name FROM playlists ORDER BY name"):
         filas = con.execute(

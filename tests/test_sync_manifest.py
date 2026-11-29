@@ -40,16 +40,46 @@ def test_hashes_appear_as_they_are_computed(tmp_path):
     assert build_manifest(conn)["pending_hash"] == 1
 
 
-def test_a_track_whose_file_changed_stays_listed_without_a_hash(tmp_path):
+def _path_of(conn, track):
+    return conn.execute("SELECT path FROM files WHERE id = ?", (_file_of(conn, track),)).fetchone()[0]
+
+
+def test_a_track_whose_file_changed_on_disk_stays_listed_without_a_hash(tmp_path):
     conn, t1, _ = _library(tmp_path)
     content_hash.hash_missing(conn)
     assert build_manifest(conn)["pending_hash"] == 0
-    with conn:   # el escritorio reescribió el archivo (p. ej. editó sus tags): cambia su fecha
-        conn.execute("UPDATE files SET mtime_ns = mtime_ns + 1 WHERE id = ?", (_file_of(conn, t1),))
+    with open(_path_of(conn, t1), "ab") as handle:   # el archivo se reescribe (p. ej. se editan sus tags): cambia su tamaño
+        handle.write(b"mas bytes")
     manifest = build_manifest(conn)
     tracks = {t["title"]: t for t in manifest["tracks"]}
     assert tracks["uno"]["hash"] is None and tracks["dos"]["hash"] is not None
     assert manifest["pending_hash"] == 1 and len(manifest["tracks"]) == 2
+
+
+def test_stale_database_stamps_do_not_make_a_hash_pending_forever(tmp_path):
+    conn, t1, _ = _library(tmp_path)
+    content_hash.hash_missing(conn)
+    with conn:   # la base va por detrás del disco (tamaño/fecha guardados distintos), pero el archivo NO cambió desde que se hasheó
+        conn.execute("UPDATE files SET mtime_ns = mtime_ns + 1, size = size + 5 WHERE id = ?", (_file_of(conn, t1),))
+    manifest = build_manifest(conn)
+    assert manifest["pending_hash"] == 0
+    assert all(t["hash"] is not None for t in manifest["tracks"])
+    assert content_hash.stale_file_ids(conn) == []
+
+
+def test_a_file_rewritten_outside_the_app_is_rehashed_and_the_manifest_hash_is_what_is_served(tmp_path):
+    conn, t1, _ = _library(tmp_path)
+    content_hash.hash_missing(conn)
+    old = {t["title"]: t["hash"] for t in build_manifest(conn)["tracks"]}["uno"]
+    path = _path_of(conn, t1)
+    with open(path, "wb") as handle:   # reescrito fuera de la aplicación: la base (size/mtime_ns) NO se entera
+        handle.write(b"contenido nuevo y distinto")
+    assert content_hash.stale_file_ids(conn) == [_file_of(conn, t1)]
+    assert {t["title"]: t["hash"] for t in build_manifest(conn)["tracks"]}["uno"] is None   # no se anuncia la huella vieja
+    assert content_hash.hash_missing(conn) == 1
+    new = {t["title"]: t["hash"] for t in build_manifest(conn)["tracks"]}["uno"]
+    assert new == content_hash.sha256_file(path) and new != old
+    assert content_hash.ensure_hash(conn, _file_of(conn, t1)) == new   # lo que el servidor sirve coincide con lo anunciado
 
 
 def test_a_track_removed_from_the_library_disappears_from_the_manifest(tmp_path):

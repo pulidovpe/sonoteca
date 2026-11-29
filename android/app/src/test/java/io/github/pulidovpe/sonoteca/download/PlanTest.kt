@@ -85,4 +85,21 @@ class PlanTest {
         assertEquals(1, plan.onPhone)               // se puede seguir reproduciendo y borrando
         assertEquals(0, plan.pending.size)
     }
+
+    @Test
+    fun aTrackWhoseHashTheDesktopIsRecalculatingIsNotOfferedEvenIfTheOldHashIsKnown() {
+        val list = listOf(track("u1", "h1", 100), track("u2", "h2viejo", 200), track("u3", "h3", 300))
+        val plan = buildPlan("A", list, mapOf("u1" to "h1"), freeBytes = 10_000_000_000L, waiting = setOf("u2"))
+        assertEquals(listOf("u3"), plan.pending.map { it.uuid })     // u2 se bajaría con la huella vieja y daría «el archivo cambió»
+        assertEquals(1, plan.notReady)
+        assertEquals(1, plan.alreadyDone)
+    }
+
+    @Test
+    fun aDownloadedTrackThatIsWaitingForANewHashStaysDone() {
+        val plan = buildPlan("A", listOf(track("u1", "h1", 100)), mapOf("u1" to "h1"), freeBytes = 10_000_000_000L, waiting = setOf("u1"))
+        assertEquals(0, plan.notReady)
+        assertEquals(1, plan.alreadyDone)
+        assertEquals(1, plan.onPhone)
+    }
 }

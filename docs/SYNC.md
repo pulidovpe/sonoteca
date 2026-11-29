@@ -57,6 +57,9 @@ Errores: JSON `{"error": "..."}` con 400 (petición inválida), 401 (token), 403
 Con `complete: true` el móvil **borra de su catálogo las pistas que ya no están** aunque haya pendientes (antes solo anunciaba las pistas con huella y, mientras hubiera pendientes, no borraba nada:
 no aparecían las novedades y seguían viéndose artistas y nombres viejos). Un servidor antiguo no manda `complete`: el móvil sigue borrando solo si `pending_hash` es 0.
 Si el móvil ya conoce una pista y el manifiesto no trae su huella (el archivo cambió), **conserva la huella anterior** hasta recibir la nueva.
+**La huella se compara con el archivo REAL (desde 1.0.26)**: solo se anuncia si se calculó con el tamaño y la fecha que el archivo tiene AHORA en el disco (no los guardados en la base, que pueden ir por detrás si el archivo se reescribió
+fuera de la aplicación), y el hilo de huellas del servidor recalcula también esos archivos. Así lo anunciado coincide con lo que se sirve; antes el móvil podía recibir «el archivo cambió en el escritorio». Mientras una huella se recalcula,
+el móvil no ofrece esa pista para descargar (aunque conozca la antigua).
 **Archivos ausentes y vídeos (desde 1.0.25)**: cada pista lleva `available`; es `false` si su archivo ya NO existe en el disco del escritorio (borrado, movido, disco externo desconectado): se anuncia con `hash`/`size` en `null`, el móvil la
 conserva en su catálogo (lo ya descargado no se pierde) pero no la ofrece para descargar (el servidor respondería 410) y NO cuenta en `pending_hash` (antes se quedaba «pendiente» para siempre). El manifiesto añade `missing_files` (cuántas pistas no están en el disco)
 y `video_tracks` (vídeos de la biblioteca: no se sincronizan, solo audio). Un servidor antiguo no manda ninguno: el móvil lo toma como disponible y sin cuentas.

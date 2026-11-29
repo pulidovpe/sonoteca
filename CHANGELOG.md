@@ -5,6 +5,18 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 [versionado semántico](https://semver.org/lang/es/) mientras esté en alfa (0.x: la interfaz y la base de
 datos pueden cambiar entre versiones; la base se migra sola con `PRAGMA user_version`).
 
+## [1.0.26] - 2026-11-26
+**Sincronización: «solo logra bajar 44», «El archivo cambió en el escritorio» y «aún calcula la huella de 4 archivos» que no termina** (capturas de Pablo tras borrar lo descargado y volver a sincronizar). Servidor + Android.
+- **Lo que mostraba la captura**: 1609 pistas, 4 «calculando huella», 32 pistas cuyo archivo no está en el disco del escritorio (explicado desde 1.0.25) y 2 vídeos; al bajar, 44 bien y 4 con «El archivo cambió en el escritorio» (La leyenda del hada y el mago…).
+- **Causa (mía, de 1.0.22)**: la huella se anunciaba como «vigente» comparando con el tamaño y la fecha **guardados en la base**, y el servidor, al servir, mira el archivo **real** (`ensure_hash`). Si el archivo se reescribe (tags editados) o la base va por detrás del disco, el manifiesto daba una huella y el servidor otra.
+  Además `stale_file_ids` (qué huellas recalcular) también miraba la base, así que un archivo reescrito fuera de la aplicación **no se recalculaba nunca** (pendiente eterno), y mi regla «conservar la huella anterior» (1.0.22) ocultaba la señal y hacía que el móvil intentara bajarla con la huella vieja.
+- **Servidor**: el manifiesto anuncia la huella solo si coincide con el tamaño/fecha del archivo **real**; `content_hash.stale_file_ids` compara con el disco (y ya no cuenta los archivos ausentes). Pruebas nuevas en `tests/test_sync_manifest.py` (10 en total): archivo cambiado en disco, base atrasada que NO deja la huella pendiente
+  para siempre, y archivo reescrito fuera de la aplicación que se recalcula y cuya huella anunciada coincide con la servida.
+- **Móvil**: guarda las pistas «esperando huella» (preferencias «catalog») y **no las ofrece para descargar** aunque conozca la huella antigua; si ya estaban descargadas, siguen contando. El mensaje y el diálogo dicen «sincroniza otra vez en unos segundos». 2 pruebas JVM nuevas en `PlanTest`.
+- **`tools/diagnostico_sync.py`** ampliado: distingue archivos ausentes, sin huella, con huella de otra versión del archivo y con la base por detrás del disco, con ejemplos.
+- Verificado aquí: 77+ pruebas de sincronización en verde, `ruff` (el de la CI) limpio sobre el Python tocado, y el plan con esperas y ausentes compilado y ejecutado con el compilador real de Kotlin. **SIN compilar ni probar el resto del Kotlin.**
+- Notas de Pablo: restauró `android/gradle/libs.versions.toml` desde `main` antes de commitear (venía modificado por unas pruebas de versiones): correcto. El reproductor ampliado pasa a 1.0.27.
+
 ## [1.0.25] - 2026-11-25
 **Sincronización: «48 de 50» y «solo logra bajar 44»** (bug de Pablo con una lista de 50 pistas). Servidor + Android.
 - **Causas** (la primera, probada con un caso de juguete; la segunda, hipótesis a confirmar con la base real): (1) **los vídeos** (mp4) del escritorio no se sincronizan, así que una lista con vídeos trae menos pistas; (2) **pistas cuyo archivo ya no existe en el disco del escritorio**
