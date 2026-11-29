@@ -8,12 +8,8 @@ from datetime import datetime, timezone
 from . import API_VERSION
 from ..core.db import SCHEMA_VERSION
 
-# Huella vigente: la calculada con el tamaño y la fecha ACTUALES del archivo (si no, el contenido pudo cambiar y no se anuncia).
-_HASH_CURRENT = "(f.content_hash IS NOT NULL AND f.hash_size IS f.size AND f.hash_mtime_ns IS f.mtime_ns)"
-
-_TRACKS = f"""
-    SELECT t.uuid, CASE WHEN {_HASH_CURRENT} THEN f.content_hash END AS hash,
-           CASE WHEN {_HASH_CURRENT} THEN f.hash_size END AS size, f.format, f.path AS path, t.title,
+_TRACKS = """
+    SELECT t.uuid, f.content_hash AS raw_hash, f.hash_size AS raw_size, f.hash_mtime_ns AS raw_mtime, f.format, f.path AS path, t.title,
            ar.name AS artist, aa.name AS album_artist, al.title AS album,
            t.track_no, t.disc_no, COALESCE(t.year, al.year) AS year, t.duration, t.genre, t.has_cover,
            COALESCE((SELECT ps.plays FROM play_stats ps WHERE ps.track_id = t.id), 0) AS plays,
@@ -44,16 +40,25 @@ def build_manifest(conn: sqlite3.Connection) -> dict:
     for row in conn.execute(_TRACKS + " ORDER BY al.id, t.disc_no, t.track_no, t.id"):
         item = dict(row)
         path = item.pop("path")
+        raw_hash, raw_size, raw_mtime = item.pop("raw_hash"), item.pop("raw_size"), item.pop("raw_mtime")
         item["has_cover"] = bool(item["has_cover"])
         item["has_lyrics"] = bool(item["has_lyrics"])
         # Una pista cuyo archivo ya NO está en el disco del escritorio (borrado, movido, disco externo desconectado) se anuncia
         # como no disponible: sigue en el catálogo del móvil (lo ya descargado no se pierde), pero no se ofrece para descargar
         # (pedirla daría 410) y NO cuenta como «huella pendiente» para siempre.
-        item["available"] = os.path.exists(path)
-        if not item["available"]:
+        try:
+            stamp = os.stat(path)
+        except OSError:
+            stamp = None
+        item["available"] = stamp is not None
+        if stamp is None:
             item["hash"], item["size"] = None, None
             missing += 1
-        elif item["hash"] is None:
+        elif raw_hash is not None and raw_size == stamp.st_size and raw_mtime == stamp.st_mtime_ns:
+            # la huella vale solo si se calculó con el tamaño y la fecha ACTUALES del archivo en el disco (lo que luego se sirve)
+            item["hash"], item["size"] = raw_hash, raw_size
+        else:
+            item["hash"], item["size"] = None, None
             pending += 1
         tracks.append(item)
     video = conn.execute("SELECT COUNT(*) FROM tracks t JOIN files f ON f.id = t.file_id WHERE f.kind <> 'audio'").fetchone()[0]

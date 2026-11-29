@@ -32,6 +32,9 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
 
     private fun unavailableUuids(): Set<String> = catalogPrefs.getStringSet(KEY_UNAVAILABLE, emptySet()) ?: emptySet()
 
+    // Pistas cuya huella el escritorio aún está recalculando (el manifiesto las trae sin huella): no se ofrecen para descargar.
+    private fun waitingUuids(): Set<String> = catalogPrefs.getStringSet(KEY_WAITING, emptySet()) ?: emptySet()
+
     val artists = db.library().artists()
     val trackCount = db.library().trackCount()
     val playlistCount = db.library().playlistCount()
@@ -72,7 +75,10 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
             // con `complete` el manifiesto trae todas las pistas, así que lo que falta ya no existe; un servidor antiguo solo es fiable sin pendientes
             allowDeletes = manifest.complete || manifest.pendingHash == 0,
         )
-        catalogPrefs.edit().putStringSet(KEY_UNAVAILABLE, manifest.tracks.filter { !it.available }.map { it.uuid }.toSet()).apply()
+        catalogPrefs.edit()
+            .putStringSet(KEY_UNAVAILABLE, manifest.tracks.filter { !it.available }.map { it.uuid }.toSet())
+            .putStringSet(KEY_WAITING, manifest.tracks.filter { it.available && it.hash.isEmpty() }.map { it.uuid }.toSet())
+            .apply()
         summary(manifest) + when {
             uploaded == null -> " No se pudieron subir las reproducciones: se reintentará."
             uploaded > 0 -> " Subidas $uploaded reproducciones al escritorio."
@@ -118,7 +124,7 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
     /** Qué falta por descargar de una selección (artista, álbum o lista) y cuánto espacio libre hay. */
     suspend fun plan(selection: Selection): DownloadPlan = withContext(Dispatchers.IO) {
         val have = db.library().downloadedHashes().associate { it.trackUuid to it.hash }
-        buildPlan(selection.label, tracksFor(selection), have, freeBytes(), unavailableUuids())
+        buildPlan(selection.label, tracksFor(selection), have, freeBytes(), unavailableUuids(), waitingUuids())
     }
 
     /**
@@ -155,7 +161,7 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
         return buildString {
             append(base)
             if (m.pendingHash > 0) {
-                append(" El escritorio aún calcula la huella de ${m.pendingHash} archivos: esas pistas ya se ven, pero no se pueden descargar todavía; sincroniza otra vez en unos minutos.")
+                append(" El escritorio aún calcula la huella de ${m.pendingHash} archivos: esas pistas ya se ven, pero no se pueden descargar todavía; sincroniza otra vez en unos segundos.")
             }
             if (m.missingFiles > 0) {
                 append(" ${m.missingFiles} pistas están en la biblioteca del escritorio pero su archivo no está en su disco (¿disco externo desconectado o archivos movidos?): no se pueden descargar.")
@@ -181,3 +187,4 @@ internal fun keepKnownHash(entity: TrackEntity, before: TrackHashRow?): TrackEnt
     if (entity.hash.isEmpty() && before != null) entity.copy(hash = before.hash, size = before.size) else entity
 
 private const val KEY_UNAVAILABLE = "unavailable"
+private const val KEY_WAITING = "waiting"
