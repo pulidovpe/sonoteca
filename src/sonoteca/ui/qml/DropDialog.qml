@@ -14,8 +14,8 @@ Popup {
     property var result: ({"added": 0, "updated": 0, "errors": 0, "excluded": 0, "ids": []})
     property int listId: 0
     property string listName: ""
-    // «Solo reproducir» se activa con la parte D3 (pistas temporales en el reproductor)
-    property bool playOnlyAvailable: false
+    // «Solo reproducir»: pistas temporales en el reproductor (en memoria, sin rastro en la biblioteca)
+    property bool playOnlyAvailable: true
 
     function openFor(dropped) {
         info = scanner.inspectDrop(dropped)

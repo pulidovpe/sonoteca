@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
-from sonoteca.core import library, paths, pending_tags, play_source, session, stats
+from sonoteca.core import dropped, library, paths, pending_tags, play_source, session, stats, temp_tracks
 from sonoteca.core.db import connect
 from sonoteca.core.models import UNKNOWN_ALBUM, UNKNOWN_ARTIST
 from sonoteca.player.backend import PlayerBackend
@@ -43,6 +43,7 @@ class PlayerController(QObject):
         self._conn = connect(db_path)
         self._queue = PlayQueue()
         self._queue.consume_played = True   # lo que ya sonó (o se saltó) sale de la lista de reproducción
+        self._temps = temp_tracks.TempTracks()   # «Solo reproducir»: pistas soltadas que suenan sin entrar en la biblioteca
         self._playing = False
         self._position = 0
         self._duration = 0
@@ -284,6 +285,20 @@ class PlayerController(QObject):
         if valid:
             self._start(valid, 0)
 
+    @Slot("QVariantList")
+    def playDropped(self, urls: list) -> None:
+        """«Solo reproducir» (archivos o carpetas soltados): reemplaza la lista y suena lo soltado SIN agregarlo a la
+        biblioteca. Son pistas temporales (ids negativos, solo en memoria): no cuentan reproducciones ni se restauran
+        al reabrir la app."""
+        ids, skipped = self._temps.add(dropped.collect(urls))
+        if not ids:
+            self.queueMessage.emit("No se pudo leer ning\u00fan archivo de lo que soltaste")
+            return
+        self._start(ids, 0)
+        if skipped:
+            self.queueMessage.emit("No se pudo leer 1 archivo; se omiti\u00f3" if skipped == 1
+                                   else f"No se pudieron leer {skipped} archivos; se omitieron")
+
     @Slot()
     def toggle(self) -> None:
         if not self._current:
@@ -292,7 +307,7 @@ class PlayerController(QObject):
             self._backend.pause()
         else:
             if self._loaded is None:         # se soltó el archivo al terminar (escritura de tags aplazada): se vuelve a cargar
-                row = library.get_track(self._conn, self.currentId)
+                row = self._row(self.currentId)
                 if row is None or not Path(row["path"]).exists():
                     return
                 self._load(Path(row["path"]))
@@ -348,8 +363,18 @@ class PlayerController(QObject):
         self.repeatModeChanged.emit()
 
     # ---- lista temporal (la cola que suena): agregar, quitar, ordenar ----
+    def _row(self, track_id: int):
+        """Datos de una pista: de la biblioteca (id positivo) o temporal de «Solo reproducir» (id negativo)."""
+        if int(track_id) < 0:
+            return self._temps.get(track_id)
+        return library.get_track(self._conn, track_id)
+
+    def _forget_unused_temps(self) -> None:
+        snapshot = self._queue.snapshot()
+        self._temps.keep_only([*snapshot["items"], *snapshot["history"]])
+
     def _existing(self, ids: list) -> list[int]:
-        return [int(i) for i in ids if library.get_track(self._conn, int(i)) is not None]
+        return [int(i) for i in ids if self._row(int(i)) is not None]
 
     @staticmethod
     def _songs(n: int) -> str:
@@ -404,6 +429,7 @@ class PlayerController(QObject):
 
     def _stop_and_clear(self) -> None:
         self._queue.clear()
+        self._forget_unused_temps()
         self._backend.stop()
         self._release_if_pending()
         self._current = {}
@@ -468,7 +494,7 @@ class PlayerController(QObject):
         self.queueChanged.emit()
         current = self._queue.current
         if current is not None:
-            row = library.get_track(self._conn, current)
+            row = self._row(current)
             if row is not None and Path(row["path"]).exists():       # si falta el archivo (disco desconectado), no se carga
                 self._play_current(autoplay=False, start_ms=restored["position_ms"])
         return bool(restored["items"])
@@ -530,13 +556,13 @@ class PlayerController(QObject):
     def refreshCurrent(self) -> None:
         """Vuelve a leer los datos de la pista que suena (p. ej. tras editar sus tags)."""
         track_id = self._current.get("id")
-        row = library.get_track(self._conn, track_id) if track_id else None
+        row = self._row(track_id) if track_id else None
         if row is None:
             return
         fresh = {**self._current, "title": row["title"], "artist": row["artist"],
                  "album": album_display(row["album"]), "albumId": row["album_id"],
-                 "artistId": row["artist_id"], "hasAlbum": row["album"] != UNKNOWN_ALBUM,
-                 "hasArtist": row["artist"] != UNKNOWN_ARTIST}
+                 "artistId": row["artist_id"], "hasAlbum": row["album_id"] > 0 and row["album"] != UNKNOWN_ALBUM,
+                 "hasArtist": row["artist_id"] > 0 and row["artist"] != UNKNOWN_ARTIST}
         if fresh != self._current:
             self._current = fresh
             self.currentChanged.emit()
@@ -550,7 +576,7 @@ class PlayerController(QObject):
         up_next = self._queue.up_next_flags()      # añadidas con «Reproducir a continuación» y aún por sonar
         rows = []
         for position, track_id in enumerate(self._queue.order_ids()):
-            row = library.get_track(self._conn, track_id)
+            row = self._row(track_id)
             if row is None:
                 continue
             rows.append({"position": position, "id": row["id"], "title": row["title"],
@@ -575,6 +601,7 @@ class PlayerController(QObject):
         self._set_source("")        # cualquier otra forma de empezar a sonar olvida el origen
         self._error_streak = 0
         self._queue.set_items(ids, index)
+        self._forget_unused_temps()          # las temporales que no siguen en la nueva lista se olvidan
         self.queueChanged.emit()
         self._play_current()
 
@@ -583,7 +610,7 @@ class PlayerController(QObject):
         if track_id is None:
             self._finish()
             return
-        row = library.get_track(self._conn, track_id)
+        row = self._row(track_id)
         if row is None or not Path(row["path"]).exists():
             title = row["title"] if row else f"#{track_id}"
             self.errorMessage.emit(f"No se encuentra el archivo de \u00ab{title}\u00bb")
@@ -596,8 +623,8 @@ class PlayerController(QObject):
             "album": album_display(row["album"]),
             "albumId": row["album_id"],
             "artistId": row["artist_id"],
-            "hasAlbum": row["album"] != UNKNOWN_ALBUM,   # sin álbum / sin artista no hay enlace
-            "hasArtist": row["artist"] != UNKNOWN_ARTIST,
+            "hasAlbum": row["album_id"] > 0 and row["album"] != UNKNOWN_ALBUM,   # sin álbum / sin artista (o temporal) no hay enlace
+            "hasArtist": row["artist_id"] > 0 and row["artist"] != UNKNOWN_ARTIST,
             "kind": row["kind"],
             "duration": row["duration"],
         }
@@ -644,9 +671,10 @@ class PlayerController(QObject):
             self._last_pos = ms
             if self._listened >= stats.threshold_ms(self._duration):
                 self._counted = True
-                stats.record_play(self._conn, self._current["id"])
-                self._stats_revision += 1
-                self.playsChanged.emit()
+                if self._current["id"] > 0:          # las pistas temporales («Solo reproducir») no cuentan reproducciones
+                    stats.record_play(self._conn, self._current["id"])
+                    self._stats_revision += 1
+                    self.playsChanged.emit()
         self.positionChanged.emit()
 
     def _on_duration(self, ms: int) -> None:

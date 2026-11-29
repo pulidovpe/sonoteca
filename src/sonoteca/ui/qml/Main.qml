@@ -70,7 +70,7 @@ ApplicationWindow {
         }
     }
 
-    Action { id: actEditCurrent; text: "Editar tags de la pista actual\u2026"; shortcut: "Ctrl+E"; enabled: player.hasTrack; onTriggered: win.editTags([player.currentId]) }
+    Action { id: actEditCurrent; text: "Editar tags de la pista actual\u2026"; shortcut: "Ctrl+E"; enabled: player.hasTrack && player.currentId > 0; onTriggered: win.editTags([player.currentId]) }
     Action { id: actMini; text: "Mini reproductor"; shortcut: "Ctrl+Shift+M"; onTriggered: win.toggleMini() }
     Action { id: actServers; text: "Servidores de letras y portadas\u2026"; onTriggered: serversDialog.openDialog() }
     Action { id: actHarvest; text: "Descargar portadas e informaci\u00f3n\u2026"; onTriggered: harvestDialog.offer(true) }
@@ -400,9 +400,14 @@ ApplicationWindow {
         })
     }
     function saveQueueAsPlaylist() {
-        var queued = player.queueTrackIds()
-        if (queued.length === 0) return
-        namePrompt.ask("Guardar la lista actual como lista", "", "Guardar", function (name) {
+        var all = player.queueTrackIds()
+        var queued = all.filter(function (id) { return id > 0 })      // las de «Solo reproducir» no estan en la biblioteca
+        if (queued.length === 0) {
+            if (all.length > 0) toast("Las canciones que solo se reproducen no se pueden guardar en una lista todav\u00eda", 4000)
+            return
+        }
+        var skipped = all.length - queued.length
+        namePrompt.ask("Guardar la lista actual como lista" + (skipped > 0 ? " (sin las " + skipped + " que solo se reproducen)" : ""), "", "Guardar", function (name) {
             var r = playlists.createWithTracks(name, queued)
             return r.ok ? "" : r.error
         })
@@ -421,6 +426,12 @@ ApplicationWindow {
     }
     function showPlaylistMenu(id, name) { playlistMenu.openFor(id, name) }
     function editTags(ids) {
+        for (var i = 0; i < ids.length; i++) {
+            if (ids[i] < 0) {
+                toast("Las canciones que solo se reproducen (sin agregarlas a la biblioteca) no se pueden editar", 4000)
+                return
+            }
+        }
         if (ids.length > 0) tagEditor.openFor(ids, 0, "")
     }
     function editArtistTags(artistId, name) {
@@ -455,7 +466,10 @@ ApplicationWindow {
         else if (many) what = ids.length + " canciones"
         else {
             var info = library.trackInfo(ids[0])
-            if (!info.id) return
+            if (!info.id) {
+                if (ids[0] < 0) toast("Esa canci\u00f3n solo se est\u00e1 reproduciendo: no est\u00e1 en la biblioteca", 4000)
+                return
+            }
             what = info.artist + " \u2014 " + info.title + "\n" + info.path
         }
         confirmDialog.ask("Quitar de la biblioteca",
