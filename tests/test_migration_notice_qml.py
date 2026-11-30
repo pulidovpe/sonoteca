@@ -20,5 +20,5 @@ def test_the_new_windows_are_registered_and_wired_into_main():
 def test_app_shows_the_startup_error_window_instead_of_a_traceback():
     app = _read("app.py")
     assert "return _startup_error(app, engine, real_db, version_before, exc)" in app
-    assert "controller.set_migration_notice(migration_notice.after_open(real_db, version_before))" in app
+    assert "migration_notice.after_open(real_db, version_before)" in app and "controller.set_migration_notice(notice)" in app
     assert "def _startup_error(" in app

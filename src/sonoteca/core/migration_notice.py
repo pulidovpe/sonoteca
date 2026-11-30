@@ -46,6 +46,20 @@ def after_open(path: Path | str, before: int) -> dict:
     return info
 
 
+def needs_confirmation(version_before: int) -> bool:
+    """¿Hay que pedir permiso antes de abrir? Sí si la base es de un formato ANTERIOR al de esta versión: se va a convertir y
+    las versiones antiguas de la app ya no podrán abrirla. (Base nueva, al día o de una versión más nueva: no.)"""
+    return 0 < int(version_before) < db.SCHEMA_VERSION
+
+
+def describe_pending(path: Path | str, version_before: int) -> dict:
+    """Datos para la ventana de confirmación: de qué formato a cuál y dónde quedará (o ya está) la copia de seguridad."""
+    p = Path(path)
+    backup = db.backup_path(p, version_before)
+    return {"fromVersion": int(version_before), "toVersion": db.SCHEMA_VERSION, "backup": str(backup),
+            "backupExists": backup.exists(), "folderUrl": _folder_url(p)}
+
+
 def latest_backup(path: Path | str) -> Path | None:
     """La copia de seguridad más reciente (library.db.v<N>.bak) junto a la base, si hay alguna."""
     p = Path(path)
@@ -68,8 +82,9 @@ def describe_failure(path: Path | str, exc: BaseException, before: int = 0) -> d
         backup = db.backup_path(p, known)
         if backup.exists():
             info["backup"] = str(backup)
-            info["message"] += (f" Si prefieres volver a esta versión, la actualización dejó una copia en el formato v{known}: "
-                                f"cierra Sonoteca y sustituye «{p.name}» por la copia «{backup.name}».")
+            info["message"] += (f" Si prefieres volver a esta versión, la actualización dejó una copia en el formato v{known} "
+                                f"(«{backup.name}»): usa «Restaurar copia anterior…» aquí abajo. Tu biblioteca actual no se borra: "
+                                "se aparta en la carpeta «backups».")
         return info
     if isinstance(exc, sqlite3.OperationalError) and "locked" in text.lower():
         info.update(kind="locked", title="La biblioteca está en uso")
@@ -82,11 +97,13 @@ def describe_failure(path: Path | str, exc: BaseException, before: int = 0) -> d
         backup = latest_backup(p)
         if backup is not None:
             info["backup"] = str(backup)
-            info["message"] += " En la carpeta de datos hay copias de seguridad de actualizaciones anteriores; la más reciente se muestra abajo."
+            info["message"] += (" En la carpeta de datos hay copias de seguridad de actualizaciones anteriores; la más reciente se muestra "
+                                "abajo. Puedes usarla con «Restaurar copia anterior…»: el archivo dañado no se borra, se aparta en la carpeta «backups».")
         return info
     info["message"] = "Ocurrió un error al abrir la base de datos."
     backup = db.backup_path(p, before) if before > 0 else None
     if backup is not None and backup.exists():
         info["backup"] = str(backup)
-        info["message"] += " Antes de actualizar, Sonoteca guardó una copia de tu biblioteca (ruta abajo); puedes volver a ella."
+        info["message"] += (" Antes de actualizar, Sonoteca guardó una copia de tu biblioteca (ruta abajo); puedes volver a ella con "
+                            "«Restaurar copia anterior…». Tu biblioteca actual no se borra: se aparta en la carpeta «backups».")
     return info

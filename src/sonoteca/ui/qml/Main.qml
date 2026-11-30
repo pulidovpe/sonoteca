@@ -30,6 +30,7 @@ ApplicationWindow {
             AppMenuItem { action: actExport }
             AppMenuItem { action: actImport }
             AppMenuItem { action: actReset }
+            AppMenuItem { action: actRestore }
             AppMenuSeparator { }
             AppMenuItem { action: actQuit }
         }
@@ -77,6 +78,7 @@ ApplicationWindow {
     Action { id: actExport; text: "Exportar biblioteca\u2026"; onTriggered: transfer.exportLibrary() }
     Action { id: actImport; text: "Importar biblioteca\u2026"; onTriggered: transfer.importLibrary() }
     Action { id: actReset; text: "Empezar desde cero\u2026"; onTriggered: transfer.resetLibrary() }
+    Action { id: actRestore; text: "Restaurar copia anterior\u2026"; onTriggered: transfer.restoreBackup() }
     Action { id: actInternet; text: "Internet\u2026"; onTriggered: win.openInternetSettings() }
     Action { id: actQuit; text: "Salir"; shortcut: "Ctrl+Q"; onTriggered: Qt.quit() }
     Action { id: actScan; text: "Buscar m\u00fasica\u2026"; shortcut: "Ctrl+Shift+O"; onTriggered: scanDialog.openDialog(false) }

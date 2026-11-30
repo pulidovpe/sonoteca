@@ -46,6 +46,7 @@ def run(db_path: Path | str | None = None, argv: list[str] | None = None) -> int
     from .folders_controller import FoldersController
 
     mark("imports de Qt y de la aplicación")
+    restored = None   # resultado de «restaurar copia anterior» preparado en la sesión anterior (se muestra al abrir)
     if db_path is None:   # arranque normal: traer los datos de la versión anterior («musicapp») si los hay
         from sonoteca.core import legacy
 
@@ -81,12 +82,18 @@ def run(db_path: Path | str | None = None, argv: list[str] | None = None) -> int
 
     real_db = Path(db_path) if db_path is not None else default_db_path()
     version_before = migration_notice.peek_version(real_db)
+    if migration_notice.needs_confirmation(version_before) and not _confirm_migration(app, real_db, version_before):
+        print("[sonoteca] actualización de la biblioteca cancelada por el usuario; no se cambió nada", file=sys.stderr)
+        return 0
     engine = QQmlApplicationEngine()
     try:
         controller = LibraryController(db_path)
     except Exception as exc:  # noqa: BLE001  (cualquier fallo al abrir o actualizar la base se muestra en claro, no como traceback)
         return _startup_error(app, engine, real_db, version_before, exc)
-    controller.set_migration_notice(migration_notice.after_open(real_db, version_before))
+    notice = migration_notice.after_open(real_db, version_before)
+    if restored:
+        notice = {**notice, "restore": restored}      # qué se restauró y dónde quedó la biblioteca anterior (o por qué no se pudo)
+    controller.set_migration_notice(notice)
     provider = CoverProvider(db_path)
     engine.addImageProvider("cover", provider)
     backend = QtPlayerBackend()
@@ -161,6 +168,38 @@ def run(db_path: Path | str | None = None, argv: list[str] | None = None) -> int
     return code
 
 
+def _confirm_migration(app, db_path: Path, version_before: int) -> bool:
+    """La base es de un formato anterior: antes de convertirla se pide permiso en una ventana (se guarda copia de seguridad).
+    Devuelve False si el usuario no quiere (o la ventana no pudo mostrarse): entonces no se toca la biblioteca.
+    SONOTECA_AUTO_MIGRATE=1 salta la pregunta (automatización)."""
+    if os.environ.get("SONOTECA_AUTO_MIGRATE"):
+        return True
+    from PySide6.QtCore import QEventLoop, QUrl
+    from PySide6.QtQml import QQmlApplicationEngine
+
+    from sonoteca.core import migration_notice
+
+    from .migration_prompt import MigrationPrompt
+
+    prompt = MigrationPrompt(migration_notice.describe_pending(db_path, version_before))
+    engine = QQmlApplicationEngine()
+    engine.rootContext().setContextProperty("migrationPrompt", prompt)
+    engine.load(QUrl.fromLocalFile(str(QML_DIR / "MigrationConfirm.qml")))
+    if not engine.rootObjects():
+        return False
+    loop = QEventLoop()
+    prompt.decided.connect(lambda _accepted: loop.quit())
+    quit_on_last = app.quitOnLastWindowClosed()
+    app.setQuitOnLastWindowClosed(False)     # cerrar esta ventana no debe terminar la aplicación: es «Ahora no»
+    try:
+        loop.exec()
+    finally:
+        accepted = prompt.accepted
+        del engine                                 # primero se destruye la ventana (con «salir al cerrar» aún desactivado)…
+        app.setQuitOnLastWindowClosed(quit_on_last)   # …y luego se restaura para la ventana principal
+    return accepted
+
+
 def _startup_error(app, engine, db_path: Path, version_before: int, exc: BaseException) -> int:
     """No se pudo abrir ni actualizar la base: ventana con el motivo, la copia de seguridad (si hay) y la carpeta de datos."""
     from PySide6.QtCore import QUrl
@@ -169,7 +208,11 @@ def _startup_error(app, engine, db_path: Path, version_before: int, exc: BaseExc
 
     info = migration_notice.describe_failure(db_path, exc, version_before)
     print(f"[sonoteca] no se pudo abrir la biblioteca: {info['details']}", file=sys.stderr)
+    from .startup_controller import StartupController
+
+    actions = StartupController(db_path)          # (vive mientras dura la ventana: app.exec() está dentro de esta función)
     engine.rootContext().setContextProperty("startupError", info)
+    engine.rootContext().setContextProperty("startupActions", actions)
     engine.load(QUrl.fromLocalFile(str(QML_DIR / "StartupError.qml")))
     if engine.rootObjects():
         app.exec()

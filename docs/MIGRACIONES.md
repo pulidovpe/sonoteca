@@ -9,6 +9,16 @@ La biblioteca de Pablo es de verdad y las versiones antiguas de la app **no abre
    deja la copia (`tests/test_sync_schema.py`, `tests/test_db_backup.py`).
 3. **En desarrollo, nunca la biblioteca real**: usa siempre `SONOTECA_DATA_DIR`.
 
+## Qué ve quien instala una versión nueva con una base antigua
+1. Al abrir, la app lee el formato de la base SIN tocarla (`migration_notice.peek_version`). Si es anterior al de esta versión
+   (p. ej. v9 y la app usa v10) sale la ventana **«Hay que actualizar tu biblioteca»** (`MigrationConfirm.qml`), que dice de qué formato a
+   cuál, dónde queda la copia de seguridad y cómo volver atrás. **Actualizar biblioteca** continúa; **Ahora no** (o cerrar la ventana) sale
+   sin cambiar nada. `SONOTECA_AUTO_MIGRATE=1` salta la pregunta (automatización).
+2. Al confirmar, `migrate()` guarda `library.db.v<N>.bak` y convierte. Al terminar aparece «Tu biblioteca se actualizó».
+3. Volver atrás: **Archivo ▸ Restaurar copia anterior…** (o `sonoteca db-restore`); se aplica al reiniciar y la base actual se aparta en
+   `backups/`. Si la base no abre, la ventana de error ofrece el mismo botón y lo aplica en el acto.
+La consola (`sonoteca scan`, etc.) NO pregunta: sigue migrando sola, con copia.
+
 ## Directorio de desarrollo con datos reales (copia segura)
 ```bash
 mkdir -p "$HOME/sonoteca-dev"
