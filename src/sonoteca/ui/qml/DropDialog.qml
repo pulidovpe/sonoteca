@@ -64,6 +64,8 @@ Popup {
         if (result.updated > 0) text += ", " + result.updated + " actualizadas"
         if (result.errors > 0) text += " (" + result.errors + " archivos con problemas)"
         text += "."
+        if (result.reincluded && result.reincluded.length > 0)
+            text += " Se volvi\u00f3 a incluir en la biblioteca: " + result.reincluded.map(function (p) { return String(p).split(/[\\/]/).filter(function (s) { return s !== "" }).pop() }).join(", ") + "."
         if (listName !== "") text += " Lista \u00ab" + listName + "\u00bb creada."
         return text
     }

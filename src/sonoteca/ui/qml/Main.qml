@@ -447,7 +447,12 @@ ApplicationWindow {
             var name = n === 1 ? savingName : savingName + " (" + n + ")"
             var created = playlists.createWithTracks(name, ids)
             if (created.ok) {
-                if (missing > 0) toast("Lista \u00ab" + name + "\u00bb creada con " + ids.length + " canciones; " + missing + " no se pudieron agregar a la biblioteca (" + why + ")", 6000)
+                var note = missing > 0 ? "; " + missing + " no se pudieron agregar a la biblioteca (" + why + ")" : ""
+                if (info.reincluded && info.reincluded.length > 0) {
+                    var names = info.reincluded.map(function (p) { return String(p).split(/[\\/]/).filter(function (s) { return s !== "" }).pop() })
+                    note += ". Se volvi\u00f3 a incluir en la biblioteca: " + names.join(", ")
+                }
+                if (note !== "") toast("Lista \u00ab" + name + "\u00bb creada con " + ids.length + " canciones" + note, 7000)
                 return
             }
         }

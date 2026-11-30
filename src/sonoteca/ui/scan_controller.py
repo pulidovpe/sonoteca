@@ -154,7 +154,7 @@ class ScanController(QObject):
         self.busyChanged.emit()
 
         def run() -> None:
-            totals: dict = {"added": 0, "updated": 0, "errors": 0, "excluded": 0, "excluded_files": 0, "ids": []}
+            totals: dict = {"added": 0, "updated": 0, "errors": 0, "excluded": 0, "excluded_files": 0, "reincluded": [], "ids": []}
             try:
                 conn = connect(self._db_arg)
                 try:
@@ -167,6 +167,9 @@ class ScanController(QObject):
                             last[0] = now
                             self.dropProgress.emit(seen_before[0] + count, str(path.parent))
 
+                    # Soltar es pedir que entre: se anulan las exclusiones («carpeta quitada») que lo cubren, salvo en dispositivos externos
+                    totals["reincluded"] = dropped.reinclude(conn, [*(p for p in items if p.is_dir()),
+                                                                    *dropped.collect([p for p in items if not p.is_dir()])])
                     for folder in (p for p in items if p.is_dir()):
                         result = scanner.scan(conn, folder, progress=report)
                         if result.root_excluded:

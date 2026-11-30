@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import unquote, urlparse
 
-from .library_folders import load_exclusions, path_key
+from .library_folders import include_again, is_within, load_exclusions, path_key
 from .session import ids_for_paths
 from .models import SUPPORTED_EXTENSIONS
 
@@ -50,6 +50,26 @@ def collect(items: Iterable[str | Path]) -> list[Path]:
         for file in found:
             seen.setdefault(os.path.normcase(os.path.abspath(file)), file)
     return sorted(seen.values(), key=lambda f: path_key(str(f)))
+
+
+def reinclude(conn, items: Iterable[str | Path]) -> list[str]:
+    """Soltar o guardar algo es pedir que entre en la biblioteca: anula las exclusiones (carpetas o archivos que el usuario
+    «quitó») que cubren esos archivos o carpetas, salvo si están en un dispositivo externo. Sin esto `scanner.add_files` los
+    saltaría y, aunque se agregaran, el siguiente «Buscar música» los borraría por estar en una carpeta excluida.
+    Devuelve las rutas de las exclusiones retiradas. El resto de una carpeta reincluida vuelve en la próxima búsqueda."""
+    exclusions = load_exclusions(conn)
+    entries: set[str] = set()
+    for item in items:
+        path = Path(item).expanduser().resolve()            # mismas rutas y reglas que scanner.add_files / scanner.scan
+        if is_external(path):
+            continue
+        folder = path if path.is_dir() else path.parent
+        if not path.is_dir() and str(path) in exclusions.files:
+            entries.add(str(path))
+        entries.update(f for f in exclusions.folders if is_within(str(folder), f))
+    for entry in sorted(entries):
+        include_again(conn, entry)
+    return sorted(entries)
 
 
 def excluded_count(conn, files: Iterable[str | Path]) -> int:
