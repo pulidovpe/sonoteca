@@ -69,6 +69,10 @@ def build_parser() -> argparse.ArgumentParser:
     rs = sub.add_parser("reset", help="vaciar la biblioteca y empezar desde cero (guarda una copia salvo --sin-copia)")
     rs.add_argument("--yes", action="store_true", help="confirmar (sin esto no se hace nada)")
     rs.add_argument("--sin-copia", action="store_true", help="no guardar copia de seguridad (irreversible)")
+    dr = sub.add_parser("db-restore", help="volver a una copia de seguridad previa a una actualización de la biblioteca (library.db.v<N>.bak)")
+    dr.add_argument("copia", nargs="?", help="archivo library.db.v<N>.bak (alternativa a --esquema)")
+    dr.add_argument("--esquema", type=int, help="formato de la copia a restaurar (p. ej. 9 para library.db.v9.bak)")
+    dr.add_argument("--yes", action="store_true", help="confirmar (sin esto no se hace nada)")
     si = sub.add_parser("server-import", help="importar un descriptor de servidor alternativo (*.sonoteca-server.json)")
     si.add_argument("archivo")
     sub.add_parser("harvest", help="descargar portadas y fotos que falten (solo música bien identificada)")
@@ -89,6 +93,47 @@ def build_parser() -> argparse.ArgumentParser:
     q = sub.add_parser("search", help="buscar por título, artista o álbum")
     q.add_argument("text")
     return p
+
+
+def _cmd_db_restore(args, out) -> int:
+    """Sin argumentos lista las copias; con una copia (o --esquema N) la restaura, con la app cerrada y pidiendo --yes."""
+    from datetime import datetime
+
+    from .core import db_restore
+    from .core.db import SCHEMA_VERSION, backup_path
+
+    db = args.db or default_db_path()
+    if args.copia is None and args.esquema is None:
+        found = db_restore.list_backups(db)
+        if not found:
+            print(f"No hay copias de seguridad junto a {db}.", file=out)
+            return 0
+        print(f"Copias de seguridad de {db}:", file=out)
+        for item in found:
+            state = "" if item["ok"] else f"  (NO SE PUEDE RESTAURAR: {item['problem']})"
+            print(f"  formato v{item['version']}  {item['name']}  {datetime.fromtimestamp(item['mtime']):%Y-%m-%d %H:%M}"
+                  f"  {item['size'] // 1024} KB{state}", file=out)
+        print(f"Para volver a una: cierra Sonoteca y ejecuta `sonoteca db-restore --esquema {found[0]['version']} --yes`. "
+              "La biblioteca actual no se borra: queda apartada en la carpeta backups.", file=out)
+        return 0
+    backup = Path(args.copia) if args.copia else backup_path(db, args.esquema)
+    try:
+        version = db_restore.check_backup(backup)
+        if not args.yes:
+            print(f"Se va a sustituir la biblioteca ({db}) por la copia «{backup.name}» (formato v{version}). Lo creado después "
+                  "de esa copia (listas, reproducciones) no estará en la restaurada. La actual NO se borra: se aparta en la "
+                  "carpeta backups. Cierra Sonoteca y repite con --yes para confirmar.", file=sys.stderr)
+            return 2
+        report = db_restore.restore_now(db, backup)
+    except db_restore.RestoreError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(f"Restaurada la copia «{backup.name}» (formato v{report['version']}). La biblioteca anterior quedó en {report['aside']}",
+          file=out)
+    if report["needs_migration"]:
+        print(f"Esta versión de Sonoteca (formato v{SCHEMA_VERSION}) volverá a actualizarla al abrirla. Para seguir en el "
+              f"formato v{report['version']}, ábrela con la versión de Sonoteca de esa época.", file=out)
+    return 0
 
 
 def _cmd_online(args, out) -> int:
@@ -233,6 +278,8 @@ def _run(argv: list[str] | None = None) -> int:
         print("Biblioteca vaciada." + (f" Copia en {report['backup']}" if report["backup"] else " Sin copia de seguridad."),
               file=out)
         return 0
+    if args.cmd == "db-restore":
+        return _cmd_db_restore(args, out)
     if args.cmd == "server-import":
         from .online import server_descriptor
         from .online import settings as online_settings

@@ -62,6 +62,14 @@ def run(db_path: Path | str | None = None, argv: list[str] | None = None) -> int
         cleared = portable.apply_pending_reset()   # «empezar desde cero» preparado en la sesión anterior
         if cleared:
             print(f"[sonoteca] biblioteca vaciada (copia en {cleared['backup'] or 'ninguna'})", file=sys.stderr)
+        from sonoteca.core import db_restore
+
+        restored = db_restore.apply_pending_restore()   # «restaurar copia anterior» preparado en la sesión anterior
+        if restored and "error" in restored:
+            print(f"[sonoteca] no se pudo restaurar la copia: {restored['error']}", file=sys.stderr)
+        elif restored:
+            print(f"[sonoteca] biblioteca restaurada desde la copia v{restored['version']}; la anterior quedó en {restored['aside']}",
+                  file=sys.stderr)
 
     app = QGuiApplication(argv if argv is not None else sys.argv)
     if ICON_PATH.is_file():

@@ -20,6 +20,13 @@ Con la app cerrada y en una terminal nueva para cada sesión. Ojo: la copia cons
 sincronización solo la lee, pero editar tags desde la app de escritorio SÍ modificaría esos archivos.
 
 ## Volver a la versión anterior desde la copia
+Con ninguna app abierta, `sonoteca db-restore` lista las copias (`library.db.v<N>.bak`) y `sonoteca db-restore --esquema 9 --yes`
+restaura la v9. **No borra nada**: la base actual (con su `-wal`/`-shm`) se aparta en `backups/antes-de-restaurar-<fecha>/` y la copia se
+conserva. Comprueba antes que la copia no está dañada y que no hay otra ventana usando la base. Esta versión de Sonoteca volverá a
+actualizar la restaurada al abrirla; para seguir en el formato antiguo hay que abrirla con la versión de esa época.
+(Desde la interfaz se prepara con `core/db_restore.stage_restore` y se aplica al arrancar, antes de abrir la base.)
+
+Paso a paso a mano (si no tienes el comando):
 ```bash
 cd "$HOME/Library/Application Support/sonoteca"          # o la carpeta que muestre `sonoteca paths`
 # con ninguna app abierta:
