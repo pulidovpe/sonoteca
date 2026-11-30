@@ -196,8 +196,8 @@ def test_the_menu_and_the_window_protect_temporary_tracks():
     assert "enabled: player.hasTrack && player.currentId > 0" in main            # Ctrl+E
     edit = main[main.index("function editTags("):][:500]
     assert "ids[i] < 0" in edit and edit.index("ids[i] < 0") < edit.index("tagEditor.openFor")
-    save = main[main.index("function saveQueueAsPlaylist("):][:900]
-    assert "id > 0" in save                                                          # solo las de la biblioteca
+    save = main[main.index("function finishSavingQueue("):][:700]
+    assert "id > 0" in save                                                          # solo ids reales de la biblioteca
     remove = main[main.index("function confirmRemoveFromLibrary("):][:900]
     assert "ids[0] < 0" in remove
 

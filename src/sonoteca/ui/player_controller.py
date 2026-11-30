@@ -552,6 +552,21 @@ class PlayerController(QObject):
         """Ids de la lista actual en el orden en que sonará (para guardarla como lista)."""
         return self._queue.order_ids()
 
+    @Slot(result="QVariantList")
+    def queueEntries(self) -> list[dict]:
+        """La lista en el orden en que sonará: id y, para las temporales de «Solo reproducir», su ruta y si están en un
+        dispositivo externo. Sirve para guardarla como lista: las temporales hay que agregarlas antes a la biblioteca."""
+        out: list[dict] = []
+        for track_id in self._queue.order_ids():
+            if track_id < 0:
+                row = self._temps.get(track_id)
+                if row is not None:
+                    out.append({"id": track_id, "temp": True, "path": row["path"],
+                                "external": dropped.is_external(row["path"])})
+            else:
+                out.append({"id": track_id, "temp": False, "path": "", "external": False})
+        return out
+
     @Slot()
     def refreshCurrent(self) -> None:
         """Vuelve a leer los datos de la pista que suena (p. ej. tras editar sus tags)."""

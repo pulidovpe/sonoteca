@@ -8,7 +8,8 @@ from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import unquote, urlparse
 
-from .library_folders import path_key
+from .library_folders import load_exclusions, path_key
+from .session import ids_for_paths
 from .models import SUPPORTED_EXTENSIONS
 
 DEFAULT_LIST_NAME = "Canciones soltadas"
@@ -49,6 +50,24 @@ def collect(items: Iterable[str | Path]) -> list[Path]:
         for file in found:
             seen.setdefault(os.path.normcase(os.path.abspath(file)), file)
     return sorted(seen.values(), key=lambda f: path_key(str(f)))
+
+
+def excluded_count(conn, files: Iterable[str | Path]) -> int:
+    """Cuántos de esos archivos salta `scanner.add_files` porque el usuario quitó su carpeta (o el archivo) de la biblioteca."""
+    exclusions = load_exclusions(conn)
+    count = 0
+    for file in files:
+        path = Path(file).expanduser().resolve()            # mismas reglas y mismas rutas que scanner.add_files
+        if exclusions.file_excluded(str(path)) or exclusions.folder_excluded(str(path.parent)):
+            count += 1
+    return count
+
+
+def library_ids(conn, files: Iterable[str | Path]) -> list[int]:
+    """Ids de la biblioteca de esos archivos, en el MISMO orden que se pidieron (0 si alguno no está en la biblioteca)."""
+    resolved = [str(Path(f).resolve()) for f in files]        # la biblioteca guarda rutas resueltas (scanner.add_files)
+    found = ids_for_paths(conn, resolved)
+    return [found.get(path, 0) for path in resolved]
 
 
 def default_list_name(items: Iterable[str | Path]) -> str:

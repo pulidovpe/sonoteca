@@ -399,18 +399,72 @@ ApplicationWindow {
             if (stack.currentItem && stack.currentItem.playlistId === id) win.back()
         })
     }
+    // «Guardar la lista actual como lista». Las canciones de «Solo reproducir» (temporales) se agregan antes a la biblioteca;
+    // si alguna esta en un dispositivo externo no se guarda nada (dejarian de estar disponibles al desconectarlo)
+    property bool savingQueue: false
+    property var savingEntries: []
+    property string savingName: ""
     function saveQueueAsPlaylist() {
-        var all = player.queueTrackIds()
-        var queued = all.filter(function (id) { return id > 0 })      // las de «Solo reproducir» no estan en la biblioteca
-        if (queued.length === 0) {
-            if (all.length > 0) toast("Las canciones que solo se reproducen no se pueden guardar en una lista todav\u00eda", 4000)
+        var entries = player.queueEntries()
+        if (entries.length === 0 || savingQueue) return
+        var temps = entries.filter(function (e) { return e.temp })
+        if (temps.some(function (e) { return e.external })) {
+            confirmDialog.ask("No se puede guardar la lista", "Algunas canciones est\u00e1n en un dispositivo externo (pendrive o CD) y no se pueden agregar a la biblioteca, porque dejar\u00edan de estar disponibles al desconectarlo. Quita esas canciones de la lista para poder guardarla.", "Entendido", function () {})
             return
         }
-        var skipped = all.length - queued.length
-        namePrompt.ask("Guardar la lista actual como lista" + (skipped > 0 ? " (sin las " + skipped + " que solo se reproducen)" : ""), "", "Guardar", function (name) {
-            var r = playlists.createWithTracks(name, queued)
-            return r.ok ? "" : r.error
+        namePrompt.ask("Guardar la lista actual como lista", "", "Guardar", function (name) {
+            if (temps.length === 0) {
+                var r = playlists.createWithTracks(name, entries.map(function (e) { return e.id }))
+                return r.ok ? "" : r.error
+            }
+            savingEntries = entries
+            savingName = name
+            savingQueue = true
+            toast("Agregando " + temps.length + (temps.length === 1 ? " canci\u00f3n" : " canciones") + " a la biblioteca\u2026", 3000)
+            scanner.addDropped(temps.map(function (e) { return e.path }))
+            return ""
         })
+    }
+    // Ya agregadas: la lista se crea con los ids reales, en el orden de la cola (si el nombre existe: «Nombre (2)»…)
+    function finishSavingQueue(result) {
+        var info = result || {}
+        var why = info.excluded_files > 0 ? info.excluded_files + " est\u00e1n en carpetas que quitaste de la biblioteca"
+                : info.errors > 0 ? info.errors + " no se pudieron leer" : "no se encontraron tras agregarlas"
+        var temps = savingEntries.filter(function (e) { return e.temp })
+        var real = scanner.idsForPaths(temps.map(function (e) { return e.path }))
+        var ids = []
+        var next = 0
+        for (var i = 0; i < savingEntries.length; i++) {
+            var id = savingEntries[i].temp ? real[next++] : savingEntries[i].id
+            if (id > 0) ids.push(id)
+        }
+        var missing = savingEntries.length - ids.length
+        if (ids.length === 0) {
+            toast("No se pudo agregar ninguna canci\u00f3n a la biblioteca (" + why + "): la lista no se guard\u00f3", 6000)
+            return
+        }
+        for (var n = 1; n <= 30; n++) {
+            var name = n === 1 ? savingName : savingName + " (" + n + ")"
+            var created = playlists.createWithTracks(name, ids)
+            if (created.ok) {
+                if (missing > 0) toast("Lista \u00ab" + name + "\u00bb creada con " + ids.length + " canciones; " + missing + " no se pudieron agregar a la biblioteca (" + why + ")", 6000)
+                return
+            }
+        }
+        toast("No se pudo crear la lista", 4000)
+    }
+    Connections {
+        target: scanner
+        enabled: win.savingQueue
+        function onDropFinished(result) {
+            win.savingQueue = false
+            Theme.dataRevision++
+            win.finishSavingQueue(result)
+        }
+        function onDropError(message) {
+            win.savingQueue = false
+            win.toast(message, 5000)
+        }
     }
     function showPlaylistPicker(ids) { playlistPicker.openFor(ids) }
     function pickerNewList(ids) {

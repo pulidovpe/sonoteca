@@ -133,6 +133,15 @@ class ScanController(QObject):
         return {"count": len(files), "folders": folders, "name": dropped.default_list_name(urls),
                 "external": any(dropped.is_external(p) for p in parents), "videos": sum(1 for f in files if f.suffix.lower() == ".mp4")}
 
+    @Slot("QVariantList", result="QVariantList")
+    def idsForPaths(self, paths: list) -> list[int]:
+        """Ids de la biblioteca de esos archivos, en el mismo orden (0 si alguno no está). Tras `addDropped`."""
+        conn = connect(self._db_arg)
+        try:
+            return dropped.library_ids(conn, [dropped.to_path(p) for p in paths])
+        finally:
+            conn.close()
+
     @Slot("QVariantList")
     def addDropped(self, urls: list) -> None:
         """Agrega a la biblioteca lo soltado (carpetas con subcarpetas y archivos sueltos). Avisa con dropFinished, que trae los ids
@@ -145,7 +154,7 @@ class ScanController(QObject):
         self.busyChanged.emit()
 
         def run() -> None:
-            totals: dict = {"added": 0, "updated": 0, "errors": 0, "excluded": 0, "ids": []}
+            totals: dict = {"added": 0, "updated": 0, "errors": 0, "excluded": 0, "excluded_files": 0, "ids": []}
             try:
                 conn = connect(self._db_arg)
                 try:
@@ -169,6 +178,7 @@ class ScanController(QObject):
                         totals["errors"] += len(result.errors)
                     loose = dropped.collect([p for p in items if not p.is_dir()])
                     if loose:
+                        totals["excluded_files"] = dropped.excluded_count(conn, loose)    # los que add_files saltará en silencio
                         result = scanner.add_files(conn, loose, progress=report)
                         totals["added"] += result.added
                         totals["updated"] += result.updated
