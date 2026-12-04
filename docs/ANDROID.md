@@ -41,7 +41,7 @@ KSP 2.3.10, Room 2.8.5 (`androidx.room`; Room 3 `androidx.room3` queda para más
 
 ## Reproductor (fase 4a)
 - Solo reproduce **lo descargado en el teléfono** (entradas de MediaStore que la app publicó) y **no necesita servidor, cable ni Wi-Fi**. Sin streaming.
-- **Navegación inferior (1.0.19)**: Biblioteca (pestañas Artistas / Álbumes / Listas), **Descargado** (todas las pistas bajadas, en orden de artista/álbum/pista; tocar una la reproduce y sigue con las siguientes) y Escritorio (estado, emparejar/olvidar, sincronizar).
+- **Navegación inferior (1.0.19)**: Biblioteca (pestañas Artistas / Álbumes / Listas), **Descargado** (1.0.24: sub-pestañas **Pistas, Artistas, Álbumes y Listas**, solo con lo que ya tiene alguna pista en el teléfono; «Pistas» = todas las bajadas, en orden de artista/álbum/pista, y tocar una la reproduce y sigue con las siguientes; tocar un artista, álbum o lista abre el mismo resumen que en Biblioteca) y Escritorio (estado, emparejar/olvidar, sincronizar).
   Desde el resumen de un artista/álbum/lista, **«Reproducir las N descargadas»** (las listas suenan en su orden).
 - Mini reproductor abajo: título, artista, barra de avance con salto, anterior/pausa/siguiente, y (1.0.18) **Aleatorio**, **Repetir** (sin repetir → todas → una, como en el escritorio) y **Cola (N)**.
   Aleatorio y repetir se recuerdan entre sesiones. El servicio (`PlaybackService`) sigue sonando con la pantalla apagada o la app en segundo plano,
@@ -66,14 +66,24 @@ KSP 2.3.10, Room 2.8.5 (`androidx.room`; Room 3 `androidx.room3` queda para más
   Los recursos se generan a partir de `assets/icons/sonoteca-1024.png` (`mipmap-*/ic_launcher_logo.png`, `ic_launcher*.webp`, `drawable-nodpi/sonoteca_logo.png`); no hay capa monocroma (el logo es a color).
   Se evaluó el recorte con máscara circular y cuadrada redondeada: no se corta nada. «Inicio» («más escuchado») llegará cuando el móvil muestre las estadísticas.
 
+## Sincronizar el catálogo (1.0.22; 1.0.25)
+- **Pistas esperando huella (1.0.26)**: si el escritorio aún recalcula la huella de una pista (cambió, p. ej. al editar sus tags), el móvil no la ofrece para descargar aunque conozca la huella antigua (daría «el archivo cambió»); sincronizar otra vez en unos segundos lo resuelve. Si la pista ya estaba descargada, sigue contando como descargada.
+- **Pistas no disponibles (1.0.25)**: si el archivo de una pista ya no está en el disco del escritorio, el manifiesto lo dice (`available: false`). El móvil guarda esas pistas aparte (preferencias «catalog», sin tocar el esquema de Room), no las ofrece para descargar, las cuenta en el diálogo («N pistas no están en el disco del escritorio») y en el mensaje de sincronizar. Los **vídeos** del escritorio no se sincronizan (solo audio): por eso una lista puede tener menos pistas en el móvil.
+- El manifiesto trae **todas** las pistas del escritorio (las que aún no tienen huella con `hash: null`); la app **borra de su catálogo lo que ya no aparece** y actualiza por UUID los nombres cambiados. Así desaparecen artistas viejos y aparecen los álbumes nuevos aunque el escritorio siga calculando huellas.
+- Las pistas sin huella se ven pero **no se descargan todavía** (el diálogo y el mensaje lo dicen); basta sincronizar otra vez en unos minutos. Si el escritorio reescribe una pista que ya se conocía, el móvil conserva su huella anterior hasta recibir la nueva.
+- Lo descargado de pistas que desaparecen del escritorio queda en `Música/Sonoteca` (ya no aparece en «Descargado»); limpiar esos archivos huérfanos sigue pendiente.
+
 ## Portadas (1.0.21)
 - **Miniaturas de portadas de álbumes y de imágenes de artistas** en Biblioteca ▸ Artistas y Álbumes, en **lista** (como antes, con la miniatura a la izquierda) y en **cuadrícula** de 3 columnas con el nombre debajo de la miniatura (como las cajas de álbum del escritorio)
-  (selector «Lista / Cuadrícula»; no se recuerda al cerrar la app). Las listas de reproducción siguen sin miniatura.
+  (selector «Lista / Cuadrícula», **que se recuerda entre sesiones**).
+- **1.0.23**: también **Listas** (collage de hasta 4 portadas de sus álbumes, repartido como en el escritorio: 1 = completa, 2 = mitades, 3 = una mitad y dos cuartos, 4 = 2×2; `CollageLayout` + `CollageLayoutTest`, que lo compara con `PlaylistCover.qml`)
+  y **Descargado** (la portada del álbum de cada pista), todos con lista y cuadrícula.
+- **Color y gris (1.0.23)**: lo que está **completo** en el teléfono (artista, álbum o lista con todas sus pistas descargadas) se ve **en color**; lo que aún falta por descargar, **en escala de grises**, también si está a medias (3/12). Vale en lista y en cuadrícula.
 - Se piden **solo cuando se ven** (no se descarga la biblioteca entera): `GET /v1/tracks/{uuid}/cover` (álbum) y `GET /v1/tracks/{uuid}/artist` (artista, ver docs/SYNC.md) con el UUID de una pista de muestra (`MIN(uuid)` en la consulta de Room).
   El escritorio ya sabe qué imagen toca (artista: su foto descargada y, si no, la portada de un álbum suyo — la misma regla que usa su interfaz).
 - `CoverLoader` las reduce a 320 px (recorte cuadrado), las guarda como JPEG en `files/covers` y las sirve desde memoria (24 MB) o disco: después se ven **sin conexión**. 4 descargas a la vez. Una portada que el escritorio no tiene se recuerda 24 h (`.none`).
 - **Sin imagen**: se ve la «cajita» de color plano `Neon.placeholder` (`#101d29`, el `placeholder` de `Theme.qml`), como en las cajas de álbum del escritorio. Sin emparejamiento solo se muestra lo ya guardado.
-- Aún sin portadas: Descargado, mini reproductor, cola y listas de reproducción (en el escritorio las listas llevan un collage de portadas).
+- Aún sin portadas: mini reproductor y cola (irán con el reproductor ampliado).
 
 ## Estadísticas de reproducción (fase 4c)
 - El servicio de reproducción cuenta una reproducción **a los 5 s de avance normal** (decisión de Pablo, igual que el escritorio desde 1.0.17; saltar con la barra, retroceder o pausar no suma; una pista de menos de 5 s cuenta entera;

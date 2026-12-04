@@ -5,6 +5,63 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 [versionado semántico](https://semver.org/lang/es/) mientras esté en alfa (0.x: la interfaz y la base de
 datos pueden cambiar entre versiones; la base se migra sola con `PRAGMA user_version`).
 
+## [1.0.26] - 2026-11-26
+**Sincronización: «solo logra bajar 44», «El archivo cambió en el escritorio» y «aún calcula la huella de 4 archivos» que no termina** (capturas de Pablo tras borrar lo descargado y volver a sincronizar). Servidor + Android.
+- **Lo que mostraba la captura**: 1609 pistas, 4 «calculando huella», 32 pistas cuyo archivo no está en el disco del escritorio (explicado desde 1.0.25) y 2 vídeos; al bajar, 44 bien y 4 con «El archivo cambió en el escritorio» (La leyenda del hada y el mago…).
+- **Causa (mía, de 1.0.22)**: la huella se anunciaba como «vigente» comparando con el tamaño y la fecha **guardados en la base**, y el servidor, al servir, mira el archivo **real** (`ensure_hash`). Si el archivo se reescribe (tags editados) o la base va por detrás del disco, el manifiesto daba una huella y el servidor otra.
+  Además `stale_file_ids` (qué huellas recalcular) también miraba la base, así que un archivo reescrito fuera de la aplicación **no se recalculaba nunca** (pendiente eterno), y mi regla «conservar la huella anterior» (1.0.22) ocultaba la señal y hacía que el móvil intentara bajarla con la huella vieja.
+- **Servidor**: el manifiesto anuncia la huella solo si coincide con el tamaño/fecha del archivo **real**; `content_hash.stale_file_ids` compara con el disco (y ya no cuenta los archivos ausentes). Pruebas nuevas en `tests/test_sync_manifest.py` (10 en total): archivo cambiado en disco, base atrasada que NO deja la huella pendiente
+  para siempre, y archivo reescrito fuera de la aplicación que se recalcula y cuya huella anunciada coincide con la servida.
+- **Móvil**: guarda las pistas «esperando huella» (preferencias «catalog») y **no las ofrece para descargar** aunque conozca la huella antigua; si ya estaban descargadas, siguen contando. El mensaje y el diálogo dicen «sincroniza otra vez en unos segundos». 2 pruebas JVM nuevas en `PlanTest`.
+- **`tools/diagnostico_sync.py`** ampliado: distingue archivos ausentes, sin huella, con huella de otra versión del archivo y con la base por detrás del disco, con ejemplos.
+- Verificado aquí: 77+ pruebas de sincronización en verde, `ruff` (el de la CI) limpio sobre el Python tocado, y el plan con esperas y ausentes compilado y ejecutado con el compilador real de Kotlin. **SIN compilar ni probar el resto del Kotlin.**
+- Notas de Pablo: restauró `android/gradle/libs.versions.toml` desde `main` antes de commitear (venía modificado por unas pruebas de versiones): correcto. El reproductor ampliado pasa a 1.0.27.
+
+## [1.0.25] - 2026-11-25
+**Sincronización: «48 de 50» y «solo logra bajar 44»** (bug de Pablo con una lista de 50 pistas). Servidor + Android.
+- **Causas** (la primera, probada con un caso de juguete; la segunda, hipótesis a confirmar con la base real): (1) **los vídeos** (mp4) del escritorio no se sincronizan, así que una lista con vídeos trae menos pistas; (2) **pistas cuyo archivo ya no existe en el disco del escritorio**
+  se ofrecían para descargar y el servidor respondía 410, y las que nunca habían tenido huella se quedaban «pendientes» para siempre («no termina»).
+- **Servidor** (`sync/manifest.py`): cada pista lleva `available` (`os.path.exists`); si no existe, `hash`/`size` en `null`, no cuenta como pendiente. Nuevos `missing_files` y `video_tracks`. 3 pruebas nuevas en `tests/test_sync_manifest.py`.
+- **Móvil**: lee `available`, `missing_files` y `video_tracks`; guarda las no disponibles en preferencias (sin migración de Room, para no depender de `3.json`); el plan de descarga **no las ofrece** y las cuenta (`DownloadPlan.unavailable`); el diálogo y el mensaje de sincronizar explican
+  «N pistas no están en el disco del escritorio» y «los N vídeos no se sincronizan»; la pestaña Escritorio lo recuerda. Pruebas JVM nuevas: 2 en `ManifestParserTest`, 2 en `PlanTest`.
+- **`tools/diagnostico_sync.py`** (solo lectura): para cada lista cuenta audio / vídeo / archivo ausente / sin huella, para ver exactamente qué pasa con la base real. Probado con una biblioteca de juguete.
+- Verificado aquí: pruebas de sincronización en verde (el manifiesto con 8), el plan con no disponibles compilado y ejecutado con el compilador real de Kotlin, y **`ruff` (el linter de la CI) instalado y pasado sobre todo el Python que he tocado: sin errores** (corregí en el script de diagnóstico bucles en una línea que habrían roto la CI).
+  **SIN compilar ni probar el resto del Kotlin.**
+- Pendiente: el reproductor ampliado pasa a 1.0.26.
+
+## [1.0.24] - 2026-11-24
+**Android: lo descargado se organiza por Pistas, Artistas, Álbumes y Listas** (petición de Pablo antes del reproductor ampliado). Solo Kotlin + versión Python.
+- **Descargado** tiene ahora sub-pestañas **Pistas / Artistas / Álbumes / Listas**. Artistas, Álbumes y Listas muestran **solo lo que ya tiene alguna pista descargada**, con portadas (y el collage de las listas), en lista o cuadrícula (la elección se recuerda),
+  y con la misma regla de color: completo en color, a medias o faltante en gris, con su «3/12». Tocar uno abre el mismo resumen que en Biblioteca (reproducir las descargadas, a continuación / al final de la cola, descargar lo que falta, borrar).
+- Refactor: Biblioteca y Descargado comparten las filas (`libraryEntries`) y la vista (`LibraryEntries`, `SubTabs`, `ViewModeChips`); la regla «completo → color / alguna → aparece en Descargado» vive en `download/DownloadState` (pura, 2 pruebas JVM `DownloadStateTest`).
+- **SIN compilar ni probar el Kotlin**: `DownloadState` se compiló y ejecutó con el compilador real de Kotlin; el resto, comprobado con los scripts de imports, nombres y mezcla lista/cuadrícula, y sin errores de sintaxis. Este cambio SUSTITUYE el `MainActivity.kt` de 1.0.23 (incluye todo lo de 1.0.23).
+- Git de Pablo: su rama local tenía el historial reescrito sobre el `main` actual (mismos commits, otros hashes); se resuelve con `git cherry` + `git push --force-with-lease origin feature/android`, y luego PR a `main` con «Create a merge commit».
+
+## [1.0.23] - 2026-11-23
+**Android: portadas también en Descargado y en las listas, lista o cuadrícula recordada, y color/gris según lo descargado** (petición de Pablo tras probar 1.0.21). Solo Kotlin + versión Python.
+- **Cuadrícula o lista se recuerda** entre sesiones (`SharedPreferences` «ui»), y vale para Biblioteca (Artistas, Álbumes y **Listas**) y para Descargado.
+- **Listas de reproducción con portada**: collage de hasta 4 álbumes (consulta Room `playlistCoverSamples`, `PlaylistCollage`); el reparto (1 completa, 2 mitades, 3 = mitad + dos cuartos, 4 = 2×2) es el de `PlaylistCover.qml`
+  (`CollageLayout`, 3 pruebas JVM `CollageLayoutTest`, una de ellas compara con el QML del escritorio).
+- **Descargado con portadas**: cada pista muestra la portada de su álbum, en lista y en cuadrícula (3 columnas; menú ⋮ en cada celda).
+- **En color lo completo, en gris lo que falta**: artista, álbum o lista con todas sus pistas descargadas → color; si falta alguna (también a medias, 3/12) → escala de grises (decisión de Pablo). Aplica a miniaturas, collages, lista y cuadrícula.
+- Refactor: las tres pestañas de Biblioteca comparten `LibraryItem` y la misma lista/cuadrícula; `TrackMenu` compartido.
+- **SIN compilar ni probar el Kotlin**: el reparto del collage se compiló y ejecutó con el compilador real contra `PlaylistCover.qml`; dudas mías: `BoxWithConstraints` con `offset`/`size` en dp, y `ColorFilter.colorMatrix`.
+- Corregido antes de entregar: en la cuadrícula de Descargado se usaba `itemsIndexed` de lista (no existe para cuadrículas); ahora `gridItemsIndexed`.
+- Pendiente: el `git push` de 1.0.22 fue rechazado a Pablo (non-fast-forward); hay que traer lo que tiene GitHub antes de subir.
+
+## [1.0.22] - 2026-11-22
+**Corrección: el móvil veía artistas que ya no existen o con nombre viejo, y le faltaban álbumes añadidos** (bug que reportó Pablo al probar 1.0.21).
+- **Causa (mía, de diseño)**: el manifiesto solo anunciaba las pistas con huella ya calculada, y el móvil **solo borraba** pistas del catálogo si no quedaban huellas pendientes. Mientras el escritorio calculaba huellas
+  (o si alguna no se podía calcular nunca) no aparecían las pistas nuevas o reescritas y no se borraba nada: quedaban pistas, artistas y nombres viejos. Se arrastraba desde que el móvil sincronizaba con otra base (1609 → 1618 pistas).
+- **Servidor** (`sync/manifest.py`): el manifiesto trae **TODAS** las pistas de audio; las que aún no tienen huella vigente vienen con `hash` y `size` en `null` (se cuentan en `pending_hash`) y se añade `complete: true`.
+  5 pruebas nuevas en `tests/test_sync_manifest.py` (todas listadas sin huella, aparecen al calcularse, archivo reescrito sigue listado sin huella, pista borrada desaparece, artista renombrado conserva el uuid con el nombre nuevo).
+  `docs/SYNC.md` actualizado. API sigue en v1 (campo nuevo opcional).
+- **Móvil**: lee `hash: null` y `complete`; con `complete` **borra del catálogo lo que ya no aparece** aunque haya pendientes (con un servidor antiguo, como antes: solo sin pendientes). Si el manifiesto no trae la huella de una pista que ya conoce,
+  **conserva la anterior** (`keepKnownHash`) para que lo descargado siga en «Descargado» mientras el escritorio recalcula. Lo que aún no tiene huella se ve pero no se descarga todavía: el diálogo de descarga y el mensaje de sincronizar lo explican.
+  Pruebas JVM nuevas: `KeepKnownHashTest` (3), 2 en `ManifestParserTest` y 1 en `PlanTest`.
+- Verificado por Pablo: 1.0.21 en el POCO (miniaturas en artistas y álbumes, cuadrícula, sin conexión, mini reproductor y logo); **1.0.22 SIN compilar ni probar el Kotlin**: el plan y `keepKnownHash` sí se compilaron y ejecutaron con el compilador real de Kotlin (con una copia de `TrackEntity` sin Room).
+- **Pedido de Pablo, en este orden, ANTES de la firma de la APK**: (1.0.23) miniaturas también en «Descargado» (con cuadrícula) y en las listas de reproducción; (1.0.24) reproductor ampliado con espacio para portada y letras (cuando existan) y mini reproductor minimizable; después las letras y, por último, la firma.
+
 ## [1.0.21] - 2026-11-21
 **Miniaturas de portadas de álbumes y artistas en la app Android** (lista y cuadrícula), por petición de Pablo. Escritorio/servidor: solo una ruta nueva; el resto es Android.
 - **Servidor** (`sync/server.py`): nueva ruta `GET /v1/tracks/{uuid}/artist` con `default_artist_image_provider`: la imagen del artista de ÁLBUM de la pista con la regla del escritorio (`covers.artist_photo` y, si no hay, la portada de `covers.artist_cover_album`);

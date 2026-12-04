@@ -18,9 +18,13 @@ data class DownloadPlan(
     val freeBytes: Long,
     /** Pistas de la selección que tienen alguna descarga en el teléfono (aunque esté desactualizada): lo que se puede borrar. */
     val onPhone: Int = 0,
+    /** Pistas de la selección que el escritorio aún no puede entregar (sin huella): no se descargan todavía. */
+    val notReady: Int = 0,
+    /** Pistas de la selección cuyo archivo ya no está en el disco del escritorio: no se pueden descargar. */
+    val unavailable: Int = 0,
 ) {
     val pendingBytes: Long = pending.sumOf { it.size }
-    val alreadyDone: Int = totalTracks - pending.size
+    val alreadyDone: Int = totalTracks - pending.size - notReady - unavailable
     val fits: Boolean = pendingBytes + FREE_SPACE_MARGIN_BYTES <= freeBytes
 }
 
@@ -29,11 +33,21 @@ fun buildPlan(
     tracks: List<TrackEntity>,
     downloadedHashes: Map<String, String>,
     freeBytes: Long,
+    unavailable: Set<String> = emptySet(),
+    waiting: Set<String> = emptySet(),
 ): DownloadPlan {
-    val pending = tracks.filter { downloadedHashes[it.uuid] != it.hash }
+    val gone = tracks.count { it.uuid in unavailable }
+    // `waiting`: el escritorio aún recalcula la huella de la pista (cambió). Aunque el móvil conozca la antigua, bajarla ahora daría
+    // «el archivo cambió»: no se ofrece hasta la próxima sincronización. Si ya está descargada con esa huella, sigue contando como hecha.
+    val pending = tracks.filter {
+        it.uuid !in unavailable && it.uuid !in waiting && it.hash.isNotEmpty() && downloadedHashes[it.uuid] != it.hash
+    }
+    val notReady = tracks.count {
+        it.uuid !in unavailable && (it.hash.isEmpty() || it.uuid in waiting) && downloadedHashes[it.uuid] != it.hash
+    }
     val replacing = pending.count { downloadedHashes.containsKey(it.uuid) }
     val onPhone = tracks.count { downloadedHashes.containsKey(it.uuid) }
-    return DownloadPlan(label, tracks.size, pending, replacing, freeBytes, onPhone)
+    return DownloadPlan(label, tracks.size, pending, replacing, freeBytes, onPhone, notReady, gone)
 }
 
 fun formatBytes(bytes: Long): String {

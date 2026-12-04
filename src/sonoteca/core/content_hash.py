@@ -59,11 +59,19 @@ def ensure_hash(conn: sqlite3.Connection, file_id: int) -> str | None:
 
 
 def stale_file_ids(conn: sqlite3.Connection) -> list[int]:
-    """Archivos de audio sin huella vigente según lo que dice la base (el disco se comprueba en `ensure_hash`)."""
-    rows = conn.execute(
-        "SELECT id FROM files WHERE kind = 'audio' AND (content_hash IS NULL OR hash_size IS NOT size"
-        " OR hash_mtime_ns IS NOT mtime_ns) ORDER BY id").fetchall()
-    return [r["id"] for r in rows]
+    """Archivos de audio que EXISTEN y no tienen huella vigente: sin huella, o con una calculada para otro tamaño o fecha que
+    los del archivo ACTUAL en el disco. Se compara con el disco y no con `files.size/mtime_ns`: la base puede ir por detrás si el
+    archivo se reescribió fuera de la aplicación, y entonces el servidor serviría otra huella que la anunciada («el archivo cambió»).
+    Los archivos que ya no existen no cuentan (no se pueden calcular)."""
+    rows = conn.execute("SELECT id, path, content_hash, hash_size, hash_mtime_ns FROM files WHERE kind = 'audio' ORDER BY id").fetchall()
+    stale = []
+    for row in rows:
+        stamp = _stamp(row["path"])
+        if stamp is None:
+            continue
+        if row["content_hash"] is None or (row["hash_size"], row["hash_mtime_ns"]) != stamp:
+            stale.append(row["id"])
+    return stale
 
 
 def hash_missing(conn: sqlite3.Connection, progress: Callable[[int, int], None] | None = None,

@@ -21,6 +21,9 @@ abstract class LibraryDao {
     @Query("SELECT uuid FROM tracks")
     abstract suspend fun trackUuids(): List<String>
 
+    @Query("SELECT uuid, hash, size FROM tracks")
+    abstract suspend fun trackHashes(): List<TrackHashRow>
+
     @Query("DELETE FROM tracks WHERE uuid IN (:uuids)")
     abstract suspend fun deleteTracks(uuids: List<String>)
 
@@ -64,6 +67,14 @@ abstract class LibraryDao {
             "GROUP BY p.uuid ORDER BY p.name COLLATE NOCASE",
     )
     abstract fun playlistRows(): Flow<List<PlaylistRow>>
+
+    /** Hasta 4 álbumes de la lista, en el orden en que aparecen (para el collage de su portada, como en el escritorio). */
+    @Query(
+        "SELECT t.albumArtist AS artist, t.album AS album, MIN(t.uuid) AS sampleUuid FROM playlist_tracks pt " +
+            "JOIN tracks t ON t.uuid = pt.trackUuid WHERE pt.playlistUuid = :uuid " +
+            "GROUP BY t.albumArtist, t.album ORDER BY MIN(pt.position) LIMIT 4",
+    )
+    abstract suspend fun playlistCoverSamples(uuid: String): List<CoverSample>
 
     @Query(
         "SELECT * FROM tracks WHERE albumArtist = :artist AND album = :album " +
