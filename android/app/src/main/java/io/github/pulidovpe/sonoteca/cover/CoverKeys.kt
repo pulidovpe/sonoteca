@@ -10,6 +10,13 @@ object CoverKeys {
     /** Clave de archivo de la portada de un álbum (artista de álbum + título). */
     fun album(artist: String, album: String): String = "al-" + sha1(artist + "\u0000" + album)
 
+    /**
+     * Clave de la portada de la pista que suena: la de su álbum (así comparte caché con las filas y las cuadrículas).
+     * Si la pista no trae datos de álbum, una propia por pista, para no mezclar las portadas de pistas sin álbum.
+     */
+    fun forTrack(albumArtistName: String, albumTitle: String, uuid: String): String =
+        if (albumArtistName.isEmpty() && albumTitle.isEmpty()) album("", uuid) else album(albumArtistName, albumTitle)
+
     /** Clave de archivo de la imagen de un artista de álbum. */
     fun artist(name: String): String = "ar-" + sha1(name)
 

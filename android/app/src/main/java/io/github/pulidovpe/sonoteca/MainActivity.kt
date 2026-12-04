@@ -91,6 +91,10 @@ import io.github.pulidovpe.sonoteca.ui.CoverThumb
 import androidx.compose.foundation.layout.aspectRatio
 import io.github.pulidovpe.sonoteca.db.CoverSample
 import io.github.pulidovpe.sonoteca.ui.PlaylistCollage
+import io.github.pulidovpe.sonoteca.ui.MiniPlayerBar
+import io.github.pulidovpe.sonoteca.ui.NowPlayingSheet
+import io.github.pulidovpe.sonoteca.ui.PlayerCover
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import io.github.pulidovpe.sonoteca.download.DownloadState
 
@@ -158,6 +162,14 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
     val playerState by viewModel.playerState.collectAsState()
     var showPair by rememberSaveable { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
+    var showPlayer by rememberSaveable { mutableStateOf(false) }
+    // si la cola se vacía, no debe quedar pendiente abrir el reproductor o la cola la próxima vez que suene algo
+    LaunchedEffect(playerState.hasItem) {
+        if (!playerState.hasItem) {
+            showPlayer = false
+            showQueue = false
+        }
+    }
 
     val hasCatalog = pairing != null || tracks > 0
     var dest by rememberSaveable { mutableStateOf(Dest.Library) }
@@ -166,15 +178,12 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
         bottomBar = {
             Column {
                 if (playerState.hasItem) {
-                    MiniPlayer(
+                    MiniPlayerBar(
                         state = playerState,
+                        covers = viewModel.covers,
                         onToggle = viewModel.player::togglePlay,
-                        onPrevious = viewModel.player::previous,
                         onNext = viewModel.player::next,
-                        onSeek = viewModel.player::seekTo,
-                        onShuffle = viewModel.player::toggleShuffle,
-                        onRepeat = viewModel.player::cycleRepeat,
-                        onQueue = { showQueue = true },
+                        onOpen = { showPlayer = true },
                     )
                 }
                 if (hasCatalog) {
@@ -261,9 +270,27 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
             }
         }
     }
+    if (showPlayer && playerState.hasItem) {
+        NowPlayingSheet(
+            state = playerState,
+            covers = viewModel.covers,
+            onDismiss = { showPlayer = false },
+            onToggle = viewModel.player::togglePlay,
+            onPrevious = viewModel.player::previous,
+            onNext = viewModel.player::next,
+            onSeek = viewModel.player::seekTo,
+            onShuffle = viewModel.player::toggleShuffle,
+            onRepeat = viewModel.player::cycleRepeat,
+            onQueue = {
+                showPlayer = false
+                showQueue = true
+            },
+        )
+    }
     if (showQueue && playerState.hasItem) {
         QueueSheet(
             state = playerState,
+            covers = viewModel.covers,
             onDismiss = { showQueue = false },
             onJump = viewModel.player::jumpTo,
             onRemove = viewModel.player::removeAt,
@@ -693,70 +720,6 @@ private fun SelectableRow(
     }
 }
 
-@Composable
-private fun MiniPlayer(
-    state: PlayerUi,
-    onToggle: () -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    onSeek: (Long) -> Unit,
-    onShuffle: () -> Unit,
-    onRepeat: () -> Unit,
-    onQueue: () -> Unit,
-) {
-    var dragging by remember { mutableStateOf<Float?>(null) }
-    val duration = state.durationMs.coerceAtLeast(1L)
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(state.title.ifEmpty { "(sin título)" }, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-            if (state.artist.isNotEmpty()) Text(state.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-            state.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-            Slider(
-                value = dragging ?: state.positionMs.coerceIn(0L, duration).toFloat(),
-                onValueChange = { dragging = it },
-                onValueChangeFinished = {
-                    dragging?.let { onSeek(it.toLong()) }
-                    dragging = null
-                },
-                valueRange = 0f..duration.toFloat(),
-            )
-            Text(
-                PlaybackQueue.formatTime((dragging ?: state.positionMs.toFloat()).toLong()) + " / " + PlaybackQueue.formatTime(state.durationMs),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onPrevious) { PathIcon(NeonIcons.PREV, description = "Anterior") }
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(Neon.playGradient)
-                        .clickable(onClick = onToggle)
-                        .semantics { contentDescription = if (state.isPlaying) "Pausar" else "Reproducir" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PathIcon(if (state.isPlaying) NeonIcons.PAUSE else NeonIcons.PLAY, size = 28.dp, tint = Neon.textOnAccent)
-                }
-                IconButton(onClick = onNext, enabled = state.hasNext) { PathIcon(NeonIcons.NEXT, description = "Siguiente") }
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(selected = state.shuffle, onClick = onShuffle, label = { Text("Aleatorio", maxLines = 1) })
-                FilterChip(
-                    selected = state.repeatMode != PlaybackModes.REPEAT_OFF,
-                    onClick = onRepeat,
-                    label = { Text(PlaybackModes.repeatLabel(state.repeatMode), maxLines = 1) },
-                )
-                AssistChip(onClick = onQueue, label = { Text("Cola (${state.queue.size})", maxLines = 1) })
-            }
-        }
-    }
-}
-
 /** Menú ⋮ de una pista descargada: ponerla a continuación o al final de la cola. */
 @Composable
 private fun TrackMenu(onQueueNext: () -> Unit, onQueueEnd: () -> Unit) {
@@ -819,7 +782,7 @@ private fun DownloadedGridCell(track: PlayableTrack, covers: CoverLoader, onPlay
 /** La cola de reproducción («Reproduciendo»): tocar una pista salta a ella; «Quitar» la saca (no la que suena); «Vaciar» deja solo la que suena. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QueueSheet(state: PlayerUi, onDismiss: () -> Unit, onJump: (Int) -> Unit, onRemove: (Int) -> Unit, onClear: () -> Unit) {
+private fun QueueSheet(state: PlayerUi, covers: CoverLoader, onDismiss: () -> Unit, onJump: (Int) -> Unit, onRemove: (Int) -> Unit, onClear: () -> Unit) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.currentIndex.coerceAtLeast(0))
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Row(
@@ -834,7 +797,8 @@ private fun QueueSheet(state: PlayerUi, onDismiss: () -> Unit, onJump: (Int) -> 
             itemsIndexed(state.queue, key = { index, item -> "$index-${item.uuid}" }) { index, item ->
                 val current = index == state.currentIndex
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f).clickable { onJump(index) }.padding(vertical = 8.dp)) {
+                    PlayerCover(covers, item, modifier = Modifier.size(40.dp))
+                    Column(modifier = Modifier.weight(1f).clickable { onJump(index) }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
                         Text(
                             item.title.ifEmpty { "(sin título)" },
                             color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,

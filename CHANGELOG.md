@@ -5,6 +5,21 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 [versionado semántico](https://semver.org/lang/es/) mientras esté en alfa (0.x: la interfaz y la base de
 datos pueden cambiar entre versiones; la base se migra sola con `PRAGMA user_version`).
 
+## [1.0.27] - 2026-12-04
+**Android: reproductor ampliado y mini reproductor delgado** (petición de Pablo; elegida la opción A). Solo Kotlin + versión Python.
+- **Mini reproductor delgado** (una fila, ~64 dp): portada de la pista, título y artista (o el error, si lo hay), «siguiente», reproducir/pausar y una línea fina de progreso. Sustituye a la tarjeta alta con deslizador, tiempos y chips.
+- **Reproductor ampliado**: tocar el mini abre una hoja a pantalla completa con la **portada grande** arriba y el conmutador «Portada / Letras» (**«Letras» queda desactivado**: aún no existen las letras en el móvil), título, artista, deslizador con tiempos, anterior / reproducir / siguiente, aleatorio, repetir y «Cola».
+  «Cola» cierra el reproductor y abre la cola.
+- **Portadas en la cola** (miniatura de 40 dp en cada fila). Comparten caché con las filas y cuadrículas: se usa la clave del álbum; una pista sin datos de álbum usa una clave propia (`CoverKeys.forTrack`), para no mezclar portadas.
+- `QueueItem` trae `album` y `albumArtist` (llegan en los metadatos de Media3) y `PlayerUi.current` da la pista que suena. Sin cambios en Room, en el servidor ni en el protocolo.
+- Si la cola se vacía, el reproductor y la cola ya no quedan «pendientes de abrir» para la próxima vez que suene algo.
+- **Limitación conocida**: la portada grande reutiliza la miniatura de 320 px, así que se verá algo suave en pantallas grandes (una versión grande exigiría tocar `CoverLoader`).
+- No incluido: portada en la notificación ni en la pantalla de bloqueo.
+- Verificado aquí: sintaxis de todo `main/java` con el compilador real de Kotlin (sin errores de sintaxis); `CoverKeys.forTrack` y `PlayerUi.current` **compilados y ejecutados** (11 comprobaciones); imports y llaves de `PlayerViews.kt` y `MainActivity.kt` revisados con un script propio; `CoverKeysTest` ampliado (1 prueba nueva, no ejecutada con JUnit aquí). **SIN compilar ni probar Compose/Media3** (lo compila la CI); dudas mías: `LinearProgressIndicator(progress = { … })` y `ModalBottomSheet` a pantalla completa con `verticalScroll`.
+- Nota: `tools/ktcheck.py` y `tools/run_tests_sin_pytest.py` que citaban los contextos **no están en el repo** (solo `tools/diagnostico_sync.py`); no se pasaron.
+- Verificado por Pablo (2026-12-04): 1.0.26 en el POCO por USB (la espera de huellas se resolvió en ~1 min; bajaron Variadas en Francés 34/34 y Marco Antonio Solís 11/11); `main` ya trae Android y sincronización hasta 1.0.26 (PR de la rama `pr/android-1.0.22-a-1.0.26`).
+- Pendiente (1.0.28): mensajes informativos que se ocultan solos, resumen de sincronización solo en Escritorio, «1 pistas» en singular y el «sin huella» engañoso de `tools/diagnostico_sync.py` (compara con la base, no con el disco).
+
 ## [1.0.26] - 2026-11-26
 **Sincronización: «solo logra bajar 44», «El archivo cambió en el escritorio» y «aún calcula la huella de 4 archivos» que no termina** (capturas de Pablo tras borrar lo descargado y volver a sincronizar). Servidor + Android.
 - **Lo que mostraba la captura**: 1609 pistas, 4 «calculando huella», 32 pistas cuyo archivo no está en el disco del escritorio (explicado desde 1.0.25) y 2 vídeos; al bajar, 44 bien y 4 con «El archivo cambió en el escritorio» (La leyenda del hada y el mago…).
