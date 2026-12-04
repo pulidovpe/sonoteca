@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.remember
@@ -33,8 +35,11 @@ fun CoverThumb(
     shape: Shape = RoundedCornerShape(6.dp),
     colored: Boolean = true,
 ) {
-    val image by produceState<ImageBitmap?>(initialValue = loader.cached(key), key, sampleUuid) {
-        if (value == null && sampleUuid.isNotEmpty()) value = loader.load(key, sampleUuid, artist)
+    // El estado se reinicia cuando cambia la clave (si no, al pasar de una canción a otra se quedaría la portada anterior:
+    // `produceState` conserva su valor al cambiar de clave).
+    var image by remember(key, sampleUuid) { mutableStateOf(loader.cached(key)) }
+    LaunchedEffect(key, sampleUuid) {
+        if (image == null && sampleUuid.isNotEmpty()) image = loader.load(key, sampleUuid, artist)
     }
     // lo que aún falta por descargar se ve en escala de grises; lo descargado, en color
     val filter = remember(colored) { if (colored) null else ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
