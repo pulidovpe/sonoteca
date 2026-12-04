@@ -9,7 +9,7 @@ datos pueden cambiar entre versiones; la base se migra sola con `PRAGMA user_ver
 **Android: reproductor ampliado y mini reproductor delgado** (petición de Pablo; elegida la opción A). Solo Kotlin + versión Python.
 - **Mini reproductor delgado** (una fila, ~64 dp): portada de la pista, título y artista (o el error, si lo hay), «siguiente», reproducir/pausar y una línea fina de progreso. Sustituye a la tarjeta alta con deslizador, tiempos y chips.
 - **Reproductor ampliado**: tocar el mini abre una hoja a pantalla completa con la **portada grande** arriba y el conmutador «Portada / Letras» (**«Letras» queda desactivado**: aún no existen las letras en el móvil), título, artista, deslizador con tiempos, anterior / reproducir / siguiente, aleatorio, repetir y «Cola».
-  «Cola» cierra el reproductor y abre la cola.
+  «Cola» minimiza el reproductor (queda el mini) y abre la cola; al cerrar la cola vuelve el reproductor ampliado.
 - **Portadas en la cola** (miniatura de 40 dp en cada fila). Comparten caché con las filas y cuadrículas: se usa la clave del álbum; una pista sin datos de álbum usa una clave propia (`CoverKeys.forTrack`), para no mezclar portadas.
 - `QueueItem` trae `album` y `albumArtist` (llegan en los metadatos de Media3) y `PlayerUi.current` da la pista que suena. Sin cambios en Room, en el servidor ni en el protocolo.
 - Si la cola se vacía, el reproductor y la cola ya no quedan «pendientes de abrir» para la próxima vez que suene algo.

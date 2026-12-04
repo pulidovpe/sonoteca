@@ -291,7 +291,11 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
         QueueSheet(
             state = playerState,
             covers = viewModel.covers,
-            onDismiss = { showQueue = false },
+            // la cola solo se abre desde el reproductor ampliado (que se minimiza mientras tanto): al cerrarla, vuelve
+            onDismiss = {
+                showQueue = false
+                showPlayer = true
+            },
             onJump = viewModel.player::jumpTo,
             onRemove = viewModel.player::removeAt,
             onClear = viewModel.player::clearQueue,
