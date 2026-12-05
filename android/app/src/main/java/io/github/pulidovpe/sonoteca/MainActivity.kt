@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.github.pulidovpe.sonoteca.db.AlbumRow
@@ -653,6 +654,8 @@ private fun DownloadedTab(
     onQueueTrack: (Int, Boolean) -> Unit,
 ) {
     // tab: 0 = pistas, 1 = artistas, 2 = álbumes, 3 = listas, 4 = cola del reproductor
+    val nowPlayingUuid = playerState.current?.uuid
+    val isPlaying = playerState.isPlaying
     val entries = remember(tab, artists, albums, playlistRows) {
         if (tab == 0 || tab == QUEUE_TAB) emptyList<LibraryItem>() else libraryEntries(tab - 1, true, artists, albums, playlistRows, covers, loadSamples, onSelect)
     }
@@ -689,6 +692,8 @@ private fun DownloadedTab(
                 onPlayTracks = onPlayTracks,
                 onQueueTrack = onQueueTrack,
                 onShow = onShow,
+                nowPlayingUuid = nowPlayingUuid,
+                isPlaying = isPlaying,
                 modifier = Modifier.weight(1f),
             )
         } else if (tab != 0) {
@@ -719,6 +724,8 @@ private fun DownloadedTab(
                         onQueueEnd = { onQueueTrack(index, false) },
                         onGoArtist = { onShow(1, track.albumArtist, "") },
                         onGoAlbum = { onShow(2, track.albumArtist, track.album) },
+                        nowPlaying = track.uuid == nowPlayingUuid,
+                        isPlaying = isPlaying,
                     )
                 }
             }
@@ -733,6 +740,8 @@ private fun DownloadedTab(
                         onQueueEnd = { onQueueTrack(index, false) },
                         onGoArtist = { onShow(1, track.albumArtist, "") },
                         onGoAlbum = { onShow(2, track.albumArtist, track.album) },
+                        nowPlaying = track.uuid == nowPlayingUuid,
+                        isPlaying = isPlaying,
                     )
                 }
             }
@@ -799,6 +808,28 @@ private fun SelectableRow(
     }
 }
 
+/**
+ * El título de una pista en una lista. La que está sonando se nota: título en el color de acento y en negrita, con un
+ * pequeño ▶ (suena) o ❚❚ (en pausa) delante, como en la cola.
+ */
+@Composable
+private fun NowPlayingTitle(title: String, nowPlaying: Boolean, isPlaying: Boolean, maxLines: Int, style: TextStyle) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (nowPlaying) {
+            PathIcon(if (isPlaying) NeonIcons.PLAY else NeonIcons.PAUSE, size = 14.dp, tint = MaterialTheme.colorScheme.primary)
+        }
+        Text(
+            title,
+            style = style,
+            color = if (nowPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (nowPlaying) FontWeight.Bold else FontWeight.Normal,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = if (nowPlaying) 4.dp else 0.dp),
+        )
+    }
+}
+
 /** Menú ⋮ de una pista descargada: ponerla a continuación o al final de la cola, o ir a su artista o a su álbum. */
 @Composable
 private fun TrackMenu(onQueueNext: () -> Unit, onQueueEnd: () -> Unit, onGoArtist: () -> Unit, onGoAlbum: () -> Unit) {
@@ -824,6 +855,8 @@ private fun DownloadedRow(
     onQueueEnd: () -> Unit,
     onGoArtist: () -> Unit,
     onGoAlbum: () -> Unit,
+    nowPlaying: Boolean = false,
+    isPlaying: Boolean = false,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -832,7 +865,7 @@ private fun DownloadedRow(
     ) {
         CoverThumb(covers, CoverKeys.album(track.albumArtist, track.album), track.uuid, artist = false, modifier = Modifier.size(48.dp))
         Column(modifier = Modifier.weight(1f).clickable { onPlay() }.padding(vertical = 4.dp)) {
-            Text(track.title.ifEmpty { "(sin título)" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            NowPlayingTitle(track.title.ifEmpty { "(sin título)" }, nowPlaying, isPlaying, maxLines = 1, style = MaterialTheme.typography.bodyLarge)
             Text(
                 (track.artist.ifEmpty { track.albumArtist }).ifEmpty { "(sin artista)" } + " · " + track.album.ifEmpty { "(sin álbum)" },
                 style = MaterialTheme.typography.bodySmall,
@@ -855,6 +888,8 @@ private fun DownloadedGridCell(
     onQueueEnd: () -> Unit,
     onGoArtist: () -> Unit,
     onGoAlbum: () -> Unit,
+    nowPlaying: Boolean = false,
+    isPlaying: Boolean = false,
 ) {
     Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         CoverThumb(
@@ -863,7 +898,7 @@ private fun DownloadedGridCell(
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f).clickable { onPlay() }) {
-                Text(track.title.ifEmpty { "(sin título)" }, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                NowPlayingTitle(track.title.ifEmpty { "(sin título)" }, nowPlaying, isPlaying, maxLines = 2, style = MaterialTheme.typography.bodySmall)
                 Text(
                     (track.artist.ifEmpty { track.albumArtist }).ifEmpty { "(sin artista)" },
                     style = MaterialTheme.typography.labelSmall,
@@ -892,6 +927,8 @@ private fun TrackGroupView(
     onPlayTracks: (List<PlayableTrack>, Int) -> Unit,
     onQueueTrack: (Int, Boolean) -> Unit,
     onShow: (Int, String, String) -> Unit,
+    nowPlayingUuid: String?,
+    isPlaying: Boolean,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
@@ -932,6 +969,8 @@ private fun TrackGroupView(
                             onQueueEnd = { if (globalIndex >= 0) onQueueTrack(globalIndex, false) },
                             onGoArtist = { onShow(1, track.albumArtist, "") },
                             onGoAlbum = { onShow(2, track.albumArtist, track.album) },
+                            nowPlaying = track.uuid == nowPlayingUuid,
+                            isPlaying = isPlaying,
                         )
                     }
                 }
