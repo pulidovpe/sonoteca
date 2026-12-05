@@ -95,6 +95,13 @@ import io.github.pulidovpe.sonoteca.ui.MiniPlayerBar
 import io.github.pulidovpe.sonoteca.ui.NowPlayingSheet
 import io.github.pulidovpe.sonoteca.ui.PlayerCover
 import io.github.pulidovpe.sonoteca.ui.ViewIcons
+import io.github.pulidovpe.sonoteca.playback.QueueItem
+import io.github.pulidovpe.sonoteca.playback.QueueMoves
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -244,6 +251,9 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
                         onJump = viewModel.player::jumpTo,
                         onRemove = viewModel.player::removeAt,
                         onClear = viewModel.player::clearQueue,
+                        onMove = viewModel.player::moveItem,
+                        onPlayAfter = viewModel.player::playAfterCurrent,
+                        onMoveToEnd = viewModel.player::moveToEnd,
                         covers = viewModel.covers,
                         loadSamples = viewModel::playlistCovers,
                         grid = gridView,
@@ -596,6 +606,9 @@ private fun DownloadedTab(
     onJump: (Int) -> Unit,
     onRemove: (Int) -> Unit,
     onClear: () -> Unit,
+    onMove: (Int, Int) -> Unit,
+    onPlayAfter: (Int) -> Unit,
+    onMoveToEnd: (Int) -> Unit,
     covers: CoverLoader,
     loadSamples: suspend (String) -> List<CoverSample>,
     grid: Boolean,
@@ -631,7 +644,7 @@ private fun DownloadedTab(
         SubTabs(listOf("Pistas", "Artistas", "Álbumes", "Listas", "Cola"), tab, onTab)
         HorizontalDivider()
         if (tab == QUEUE_TAB) {
-            QueueList(playerState, covers, onJump, onRemove, onClear, modifier = Modifier.weight(1f))
+            QueueList(playerState, covers, onJump, onRemove, onClear, onMove, onPlayAfter, onMoveToEnd, modifier = Modifier.weight(1f))
         } else if (tab != 0) {
             val none = when (tab) {
                 1 -> "Aún no hay artistas con música descargada."
@@ -795,9 +808,35 @@ private fun DownloadedGridCell(track: PlayableTrack, covers: CoverLoader, onPlay
     }
 }
 
+/** Una fila de la cola: `id` es su índice en la cola REAL (no cambia mientras se arrastra) y sirve de clave estable. */
+private data class QueueRow(val id: Int, val item: QueueItem)
+
+/** Menú ⋮ de una pista de la cola. */
+@Composable
+private fun QueueRowMenu(
+    canPlayAfter: Boolean,
+    canMoveToEnd: Boolean,
+    canRemove: Boolean,
+    onPlayAfter: () -> Unit,
+    onMoveToEnd: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { menu = true }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(36.dp)) { Text("⋮") }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Reproducir a continuación") }, enabled = canPlayAfter, onClick = { menu = false; onPlayAfter() })
+            DropdownMenuItem(text = { Text("Mover al final") }, enabled = canMoveToEnd, onClick = { menu = false; onMoveToEnd() })
+            DropdownMenuItem(text = { Text("Quitar de la cola") }, enabled = canRemove, onClick = { menu = false; onRemove() })
+        }
+    }
+}
+
 /**
- * La cola del reproductor (Descargado ▸ Cola): tocar una pista salta a ella; «Quitar» la saca (no la que suena);
- * «Vaciar» deja solo la que suena.
+ * La cola del reproductor (Descargado ▸ Cola): tocar una pista salta a ella; **mantener pulsada una fila y arrastrar** la reordena;
+ * el menú ⋮ ofrece «Reproducir a continuación», «Mover al final» y «Quitar de la cola» (no la que suena); «Vaciar» deja solo la que suena.
+ *
+ * Mientras se arrastra solo se reordena una copia local; al soltar se envía UN movimiento al reproductor.
  */
 @Composable
 private fun QueueList(
@@ -806,9 +845,16 @@ private fun QueueList(
     onJump: (Int) -> Unit,
     onRemove: (Int) -> Unit,
     onClear: () -> Unit,
+    onMove: (Int, Int) -> Unit,
+    onPlayAfter: (Int) -> Unit,
+    onMoveToEnd: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.currentIndex.coerceAtLeast(0))
+    val latestQueue by rememberUpdatedState(state.queue)
+    var rows by remember(state.queue) { mutableStateOf(state.queue.mapIndexed { index, item -> QueueRow(index, item) }) }
+    var draggingId by remember { mutableStateOf<Int?>(null) }
+    var dragOffset by remember { mutableStateOf(0f) }
     Column(modifier = modifier) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Reproduciendo (${state.queue.size})", style = MaterialTheme.typography.titleMedium)
@@ -818,26 +864,86 @@ private fun QueueList(
             Text("La cola está vacía. Reproduce una pista desde «Pistas».", modifier = Modifier.padding(vertical = 12.dp))
         } else {
             LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
-                itemsIndexed(state.queue, key = { index, item -> "$index-${item.uuid}" }) { index, item ->
-                    val current = index == state.currentIndex
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        PlayerCover(covers, item, modifier = Modifier.size(40.dp))
-                        Column(modifier = Modifier.weight(1f).clickable { onJump(index) }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
+                items(rows, key = { it.id }) { row ->
+                    val dragging = row.id == draggingId
+                    val isCurrent = row.id == state.currentIndex
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zIndex(if (dragging) 1f else 0f)
+                            .graphicsLayer { translationY = if (dragging) dragOffset else 0f }
+                            .then(if (dragging) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest) else Modifier)
+                            .pointerInput(row.id) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        draggingId = row.id
+                                        dragOffset = 0f
+                                    },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        dragOffset += amount.y
+                                        val infos = listState.layoutInfo.visibleItemsInfo
+                                        val me = infos.firstOrNull { it.key == row.id }
+                                        if (me != null) {
+                                            val center = me.offset + me.size / 2f + dragOffset
+                                            val target = infos.firstOrNull { it.key != row.id && center >= it.offset && center <= it.offset + it.size }
+                                            if (target != null) {
+                                                val from = rows.indexOfFirst { it.id == row.id }
+                                                val to = rows.indexOfFirst { it.id == target.key }
+                                                if (from >= 0 && to >= 0) {
+                                                    rows = QueueMoves.move(rows, from, to)
+                                                    dragOffset -= (target.offset - me.offset)
+                                                }
+                                            }
+                                            // cerca de un borde, la lista se desplaza (solo mientras se mueve el dedo)
+                                            val top = me.offset + dragOffset
+                                            val bottom = top + me.size
+                                            if (top < 0f) listState.dispatchRawDelta(-EDGE_SCROLL_PX)
+                                            else if (bottom > listState.layoutInfo.viewportEndOffset) listState.dispatchRawDelta(EDGE_SCROLL_PX)
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        val finalPosition = rows.indexOfFirst { it.id == row.id }
+                                        if (finalPosition >= 0 && finalPosition != row.id) onMove(row.id, finalPosition)
+                                        draggingId = null
+                                        dragOffset = 0f
+                                    },
+                                    onDragCancel = {
+                                        rows = latestQueue.mapIndexed { index, item -> QueueRow(index, item) }
+                                        draggingId = null
+                                        dragOffset = 0f
+                                    },
+                                )
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PlayerCover(covers, row.item, modifier = Modifier.size(40.dp))
+                        Column(modifier = Modifier.weight(1f).clickable { onJump(row.id) }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
                             Text(
-                                item.title.ifEmpty { "(sin título)" },
-                                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+                                row.item.title.ifEmpty { "(sin título)" },
+                                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                                 maxLines = 1,
                             )
-                            if (item.artist.isNotEmpty()) Text(item.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            if (row.item.artist.isNotEmpty()) Text(row.item.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                         }
-                        TextButton(onClick = { onRemove(index) }, enabled = !current) { Text("Quitar") }
+                        QueueRowMenu(
+                            canPlayAfter = QueueMoves.playNextTarget(row.id, state.currentIndex, state.queue.size) != null,
+                            canMoveToEnd = QueueMoves.endTarget(row.id, state.queue.size) != null,
+                            canRemove = !isCurrent,
+                            onPlayAfter = { onPlayAfter(row.id) },
+                            onMoveToEnd = { onMoveToEnd(row.id) },
+                            onRemove = { onRemove(row.id) },
+                        )
                     }
                 }
             }
         }
     }
 }
+
+/** Cuánto se desplaza la lista (en píxeles) por cada movimiento del dedo cerca del borde mientras se arrastra una pista. */
+private const val EDGE_SCROLL_PX = 24f
 
 /** Índice de la sub-pestaña «Cola» en Descargado. */
 private const val QUEUE_TAB = 4

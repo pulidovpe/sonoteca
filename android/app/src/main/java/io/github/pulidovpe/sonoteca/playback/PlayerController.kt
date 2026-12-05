@@ -161,6 +161,25 @@ class PlayerController(private val context: Context) {
         if (index in 0 until connected.mediaItemCount && index != connected.currentMediaItemIndex) connected.removeMediaItem(index)
     }
 
+    /** Mueve una pista de la cola de `from` a `to` (índices de la cola; lo que suena no se interrumpe). */
+    fun moveItem(from: Int, to: Int) {
+        val connected = controller ?: return
+        val count = connected.mediaItemCount
+        if (from in 0 until count && to in 0 until count && from != to) connected.moveMediaItem(from, to)
+    }
+
+    /** «Reproducir a continuación» desde la cola: la pista pasa a sonar justo después de la actual. */
+    fun playAfterCurrent(index: Int) {
+        val connected = controller ?: return
+        QueueMoves.playNextTarget(index, connected.currentMediaItemIndex, connected.mediaItemCount)?.let { connected.moveMediaItem(index, it) }
+    }
+
+    /** «Mover al final» desde la cola. */
+    fun moveToEnd(index: Int) {
+        val connected = controller ?: return
+        QueueMoves.endTarget(index, connected.mediaItemCount)?.let { connected.moveMediaItem(index, it) }
+    }
+
     /** «Vaciar»: quita todo MENOS la pista que suena (como en el escritorio). */
     fun clearQueue() {
         val connected = controller ?: return
