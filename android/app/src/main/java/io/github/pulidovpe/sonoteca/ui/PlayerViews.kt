@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.contentDescription
@@ -53,25 +54,30 @@ import io.github.pulidovpe.sonoteca.playback.QueueItem
 /** Portada de la pista de la cola (la de su álbum; sin imagen, la «cajita» de color plano). */
 @Composable
 fun PlayerCover(covers: CoverLoader, item: QueueItem?, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(6.dp)) {
-    val uuid = item?.uuid.orEmpty()
-    CoverThumb(
-        covers,
-        CoverKeys.forTrack(item?.albumArtist.orEmpty(), item?.album.orEmpty(), uuid),
-        uuid,
-        artist = false,
-        modifier = modifier,
-        shape = shape,
-    )
+    if (item == null) {
+        // nada suena: la «cajita» de color plano (sin pedir ninguna imagen)
+        Box(modifier = modifier.clip(shape).background(Neon.placeholder))
+    } else {
+        CoverThumb(
+            covers,
+            CoverKeys.forTrack(item.albumArtist, item.album, item.uuid),
+            item.uuid,
+            artist = false,
+            modifier = modifier,
+            shape = shape,
+        )
+    }
 }
 
 @Composable
-private fun PlayPauseButton(isPlaying: Boolean, size: Dp, iconSize: Dp, onClick: () -> Unit) {
+private fun PlayPauseButton(isPlaying: Boolean, size: Dp, iconSize: Dp, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(size)
+            .alpha(if (enabled) 1f else 0.4f)
             .clip(CircleShape)
             .background(Neon.playGradient)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .semantics { contentDescription = if (isPlaying) "Pausar" else "Reproducir" },
         contentAlignment = Alignment.Center,
     ) {
@@ -81,7 +87,7 @@ private fun PlayPauseButton(isPlaying: Boolean, size: Dp, iconSize: Dp, onClick:
 
 /**
  * Mini reproductor delgado (una fila): portada, título y artista, siguiente, reproducir/pausar y una línea fina de progreso.
- * Tocarlo abre el reproductor ampliado ([NowPlayingSheet]).
+ * Está SIEMPRE visible: sin nada en la cola muestra «Nada suena» y los controles apagados. Tocarlo (si suena algo) abre el reproductor ampliado.
  */
 @Composable
 fun MiniPlayerBar(
@@ -98,7 +104,7 @@ fun MiniPlayerBar(
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        modifier = Modifier.fillMaxWidth().clickable(enabled = state.hasItem, onClick = onOpen),
     ) {
         Column {
             Row(
@@ -109,19 +115,21 @@ fun MiniPlayerBar(
                 PlayerCover(covers, state.current, modifier = Modifier.size(44.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        state.title.ifEmpty { "(sin título)" },
+                        if (state.hasItem) state.title.ifEmpty { "(sin título)" } else "Nada suena",
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (error != null) {
+                    if (!state.hasItem) {
+                        Text("Elige una pista para reproducir", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else if (error != null) {
                         Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     } else if (state.artist.isNotEmpty()) {
                         Text(state.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 IconButton(onClick = onNext, enabled = state.hasNext) { PathIcon(NeonIcons.NEXT, description = "Siguiente") }
-                PlayPauseButton(state.isPlaying, size = 40.dp, iconSize = 22.dp, onClick = onToggle)
+                PlayPauseButton(state.isPlaying, size = 40.dp, iconSize = 22.dp, enabled = state.hasItem, onClick = onToggle)
             }
             LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().height(2.dp))
         }

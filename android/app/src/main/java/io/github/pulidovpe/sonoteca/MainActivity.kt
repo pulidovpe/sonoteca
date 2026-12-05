@@ -95,6 +95,11 @@ import io.github.pulidovpe.sonoteca.ui.MiniPlayerBar
 import io.github.pulidovpe.sonoteca.ui.NowPlayingSheet
 import io.github.pulidovpe.sonoteca.ui.PlayerCover
 import androidx.compose.runtime.LaunchedEffect
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import io.github.pulidovpe.sonoteca.download.DownloadState
 
@@ -173,26 +178,37 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
 
     val hasCatalog = pairing != null || tracks > 0
     var dest by rememberSaveable { mutableStateOf(Dest.Library) }
+    // «atrás» con la cola abierta la cierra y vuelve al reproductor ampliado
+    BackHandler(enabled = showQueue && playerState.hasItem) {
+        showQueue = false
+        showPlayer = true
+    }
 
     Scaffold(
         bottomBar = {
             Column {
-                if (playerState.hasItem) {
-                    MiniPlayerBar(
-                        state = playerState,
-                        covers = viewModel.covers,
-                        onToggle = viewModel.player::togglePlay,
-                        onNext = viewModel.player::next,
-                        onOpen = { showPlayer = true },
-                    )
-                }
+                // el mini reproductor está siempre visible (también sin nada sonando), delante de la cola
+                MiniPlayerBar(
+                    state = playerState,
+                    covers = viewModel.covers,
+                    onToggle = viewModel.player::togglePlay,
+                    onNext = viewModel.player::next,
+                    onOpen = {
+                        showQueue = false
+                        showPlayer = true
+                    },
+                )
+                if (!hasCatalog) Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
                 if (hasCatalog) {
                     HorizontalDivider()
                     NavigationBar {
                         Dest.entries.forEach { item ->
                             NavigationBarItem(
                                 selected = dest == item,
-                                onClick = { dest = item },
+                                onClick = {
+                                    dest = item
+                                    showQueue = false
+                                },
                                 icon = { PathIcon(item.icon) },
                                 label = { Text(item.label) },
                             )
@@ -202,6 +218,7 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
             }
         },
     ) { padding ->
+        Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.padding(padding).padding(start = 16.dp, end = 16.dp, top = 16.dp).fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -269,6 +286,22 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
                 }
             }
         }
+        // la cola es un panel sobre el contenido (no una hoja modal): el mini reproductor de abajo queda delante y usable
+        if (showQueue && playerState.hasItem) {
+            QueuePanel(
+                state = playerState,
+                covers = viewModel.covers,
+                modifier = Modifier.padding(padding),
+                onClose = {
+                    showQueue = false
+                    showPlayer = true
+                },
+                onJump = viewModel.player::jumpTo,
+                onRemove = viewModel.player::removeAt,
+                onClear = viewModel.player::clearQueue,
+            )
+        }
+        }
     }
     if (showPlayer && playerState.hasItem) {
         NowPlayingSheet(
@@ -285,20 +318,6 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
                 showPlayer = false
                 showQueue = true
             },
-        )
-    }
-    if (showQueue && playerState.hasItem) {
-        QueueSheet(
-            state = playerState,
-            covers = viewModel.covers,
-            // la cola solo se abre desde el reproductor ampliado (que se minimiza mientras tanto): al cerrarla, vuelve
-            onDismiss = {
-                showQueue = false
-                showPlayer = true
-            },
-            onJump = viewModel.player::jumpTo,
-            onRemove = viewModel.player::removeAt,
-            onClear = viewModel.player::clearQueue,
         )
     }
     plan?.let { chosen ->
@@ -783,35 +802,50 @@ private fun DownloadedGridCell(track: PlayableTrack, covers: CoverLoader, onPlay
     }
 }
 
-/** La cola de reproducción («Reproduciendo»): tocar una pista salta a ella; «Quitar» la saca (no la que suena); «Vaciar» deja solo la que suena. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * La cola de reproducción («Reproduciendo»): un panel que cubre el contenido pero NO el mini reproductor (que queda delante, abajo).
+ * Tocar una pista salta a ella; «Quitar» la saca (no la que suena); «Vaciar» deja solo la que suena; «Cerrar» vuelve al reproductor.
+ */
 @Composable
-private fun QueueSheet(state: PlayerUi, covers: CoverLoader, onDismiss: () -> Unit, onJump: (Int) -> Unit, onRemove: (Int) -> Unit, onClear: () -> Unit) {
+private fun QueuePanel(
+    state: PlayerUi,
+    covers: CoverLoader,
+    modifier: Modifier,
+    onClose: () -> Unit,
+    onJump: (Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onClear: () -> Unit,
+) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.currentIndex.coerceAtLeast(0))
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Reproduciendo (${state.queue.size})", style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = onClear, enabled = state.queue.size > 1) { Text("Vaciar") }
-        }
-        LazyColumn(state = listState, modifier = Modifier.padding(horizontal = 16.dp)) {
-            itemsIndexed(state.queue, key = { index, item -> "$index-${item.uuid}" }) { index, item ->
-                val current = index == state.currentIndex
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    PlayerCover(covers, item, modifier = Modifier.size(40.dp))
-                    Column(modifier = Modifier.weight(1f).clickable { onJump(index) }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
-                        Text(
-                            item.title.ifEmpty { "(sin título)" },
-                            color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
-                            maxLines = 1,
-                        )
-                        if (item.artist.isNotEmpty()) Text(item.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+    Surface(color = MaterialTheme.colorScheme.background, modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Reproduciendo (${state.queue.size})", style = MaterialTheme.typography.titleMedium)
+                Row {
+                    TextButton(onClick = onClear, enabled = state.queue.size > 1) { Text("Vaciar") }
+                    TextButton(onClick = onClose) { Text("Cerrar") }
+                }
+            }
+            LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
+                itemsIndexed(state.queue, key = { index, item -> "$index-${item.uuid}" }) { index, item ->
+                    val current = index == state.currentIndex
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        PlayerCover(covers, item, modifier = Modifier.size(40.dp))
+                        Column(modifier = Modifier.weight(1f).clickable { onJump(index) }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
+                            Text(
+                                item.title.ifEmpty { "(sin título)" },
+                                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                            )
+                            if (item.artist.isNotEmpty()) Text(item.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        }
+                        TextButton(onClick = { onRemove(index) }, enabled = !current) { Text("Quitar") }
                     }
-                    TextButton(onClick = { onRemove(index) }, enabled = !current) { Text("Quitar") }
                 }
             }
         }
