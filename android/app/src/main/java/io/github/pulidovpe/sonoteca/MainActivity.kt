@@ -94,8 +94,8 @@ import io.github.pulidovpe.sonoteca.ui.PlaylistCollage
 import io.github.pulidovpe.sonoteca.ui.MiniPlayerBar
 import io.github.pulidovpe.sonoteca.ui.NowPlayingSheet
 import io.github.pulidovpe.sonoteca.ui.PlayerCover
+import io.github.pulidovpe.sonoteca.ui.ViewIcons
 import androidx.compose.runtime.LaunchedEffect
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
@@ -166,23 +166,16 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
     val gridView by viewModel.gridView.collectAsState()
     val playerState by viewModel.playerState.collectAsState()
     var showPair by rememberSaveable { mutableStateOf(false) }
-    var showQueue by rememberSaveable { mutableStateOf(false) }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
-    // si la cola se vacía, no debe quedar pendiente abrir el reproductor o la cola la próxima vez que suene algo
+    // sub-pestaña de Descargado: 0 pistas, 1 artistas, 2 álbumes, 3 listas, 4 cola (la cola del reproductor)
+    var downloadedSub by rememberSaveable { mutableStateOf(0) }
+    // si la cola se vacía, no debe quedar pendiente abrir el reproductor la próxima vez que suene algo
     LaunchedEffect(playerState.hasItem) {
-        if (!playerState.hasItem) {
-            showPlayer = false
-            showQueue = false
-        }
+        if (!playerState.hasItem) showPlayer = false
     }
 
     val hasCatalog = pairing != null || tracks > 0
     var dest by rememberSaveable { mutableStateOf(Dest.Library) }
-    // «atrás» con la cola abierta la cierra y vuelve al reproductor ampliado
-    BackHandler(enabled = showQueue && playerState.hasItem) {
-        showQueue = false
-        showPlayer = true
-    }
 
     Scaffold(
         bottomBar = {
@@ -193,10 +186,7 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
                     covers = viewModel.covers,
                     onToggle = viewModel.player::togglePlay,
                     onNext = viewModel.player::next,
-                    onOpen = {
-                        showQueue = false
-                        showPlayer = true
-                    },
+                    onOpen = { showPlayer = true },
                 )
                 if (!hasCatalog) Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
                 if (hasCatalog) {
@@ -205,10 +195,7 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
                         Dest.entries.forEach { item ->
                             NavigationBarItem(
                                 selected = dest == item,
-                                onClick = {
-                                    dest = item
-                                    showQueue = false
-                                },
+                                onClick = { dest = item },
                                 icon = { PathIcon(item.icon) },
                                 label = { Text(item.label) },
                             )
@@ -218,7 +205,6 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
             }
         },
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.padding(padding).padding(start = 16.dp, end = 16.dp, top = 16.dp).fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -252,6 +238,12 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
                         onSelect = viewModel::choose,
                     )
                     Dest.Downloaded -> DownloadedTab(
+                        tab = downloadedSub,
+                        onTab = { downloadedSub = it },
+                        playerState = playerState,
+                        onJump = viewModel.player::jumpTo,
+                        onRemove = viewModel.player::removeAt,
+                        onClear = viewModel.player::clearQueue,
                         covers = viewModel.covers,
                         loadSamples = viewModel::playlistCovers,
                         grid = gridView,
@@ -286,22 +278,6 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
                 }
             }
         }
-        // la cola es un panel sobre el contenido (no una hoja modal): el mini reproductor de abajo queda delante y usable
-        if (showQueue && playerState.hasItem) {
-            QueuePanel(
-                state = playerState,
-                covers = viewModel.covers,
-                modifier = Modifier.padding(padding),
-                onClose = {
-                    showQueue = false
-                    showPlayer = true
-                },
-                onJump = viewModel.player::jumpTo,
-                onRemove = viewModel.player::removeAt,
-                onClear = viewModel.player::clearQueue,
-            )
-        }
-        }
     }
     if (showPlayer && playerState.hasItem) {
         NowPlayingSheet(
@@ -314,9 +290,11 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
             onSeek = viewModel.player::seekTo,
             onShuffle = viewModel.player::toggleShuffle,
             onRepeat = viewModel.player::cycleRepeat,
+            // la cola es la sub-pestaña «Cola» de Descargado: el reproductor se minimiza y se ve la cola
             onQueue = {
                 showPlayer = false
-                showQueue = true
+                dest = Dest.Downloaded
+                downloadedSub = QUEUE_TAB
             },
         )
     }
@@ -447,12 +425,14 @@ private class LibraryItem(
     val cover: @Composable (Modifier) -> Unit,
 )
 
-/** Selector Lista / Cuadrícula (se recuerda entre sesiones). */
+/** Selector Lista / Cuadrícula como dos iconos pequeños (se recuerda entre sesiones). */
 @Composable
-private fun ViewModeChips(grid: Boolean, onGrid: (Boolean) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = !grid, onClick = { onGrid(false) }, label = { Text("Lista", maxLines = 1) })
-        FilterChip(selected = grid, onClick = { onGrid(true) }, label = { Text("Cuadrícula", maxLines = 1) })
+private fun ViewModeIcons(grid: Boolean, onGrid: (Boolean) -> Unit) {
+    val on = MaterialTheme.colorScheme.primary
+    val off = MaterialTheme.colorScheme.onSurfaceVariant
+    Row {
+        IconButton(onClick = { onGrid(false) }) { PathIcon(NeonIcons.LIST, tint = if (!grid) on else off, description = "Ver como lista") }
+        IconButton(onClick = { onGrid(true) }) { PathIcon(ViewIcons.GRID, tint = if (grid) on else off, description = "Ver como cuadrícula") }
     }
 }
 
@@ -580,9 +560,11 @@ private fun LibraryTab(
         libraryEntries(tab, false, artists, albums, playlistRows, covers, loadSamples, onSelect)
     }
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Biblioteca", style = MaterialTheme.typography.headlineSmall)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Biblioteca", style = MaterialTheme.typography.headlineSmall)
+            ViewModeIcons(grid = grid, onGrid = onGrid)
+        }
         SubTabs(listOf("Artistas", "Álbumes", "Listas"), tab) { tab = it }
-        ViewModeChips(grid = grid, onGrid = onGrid)
         HorizontalDivider()
         LibraryEntries(entries, grid, busy, emptyText = "La biblioteca está vacía: sincroniza con el escritorio.", modifier = Modifier.weight(1f))
     }
@@ -608,6 +590,12 @@ private fun GridCell(entry: LibraryItem, enabled: Boolean) {
  */
 @Composable
 private fun DownloadedTab(
+    tab: Int,
+    onTab: (Int) -> Unit,
+    playerState: PlayerUi,
+    onJump: (Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onClear: () -> Unit,
     covers: CoverLoader,
     loadSamples: suspend (String) -> List<CoverSample>,
     grid: Boolean,
@@ -621,25 +609,30 @@ private fun DownloadedTab(
     onPlay: (Int) -> Unit,
     onQueueTrack: (Int, Boolean) -> Unit,
 ) {
-    var tab by rememberSaveable { mutableStateOf(0) }   // 0 = pistas, 1 = artistas, 2 = álbumes, 3 = listas
+    // tab: 0 = pistas, 1 = artistas, 2 = álbumes, 3 = listas, 4 = cola del reproductor
     val entries = remember(tab, artists, albums, playlistRows) {
-        if (tab == 0) emptyList<LibraryItem>() else libraryEntries(tab - 1, true, artists, albums, playlistRows, covers, loadSamples, onSelect)
+        if (tab == 0 || tab == QUEUE_TAB) emptyList<LibraryItem>() else libraryEntries(tab - 1, true, artists, albums, playlistRows, covers, loadSamples, onSelect)
     }
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Descargado", style = MaterialTheme.typography.headlineSmall)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Descargado", style = MaterialTheme.typography.headlineSmall)
+            if (tab != QUEUE_TAB) ViewModeIcons(grid = grid, onGrid = onGrid)
+        }
         Text(
             when (tab) {
                 0 -> "${playable.size} pistas en el teléfono"
                 1 -> "${entries.size} artistas con música en el teléfono"
                 2 -> "${entries.size} álbumes con música en el teléfono"
-                else -> "${entries.size} listas con música en el teléfono"
+                3 -> "${entries.size} listas con música en el teléfono"
+                else -> "${playerState.queue.size} pistas en la cola"
             },
             style = MaterialTheme.typography.bodySmall,
         )
-        SubTabs(listOf("Pistas", "Artistas", "Álbumes", "Listas"), tab) { tab = it }
-        ViewModeChips(grid = grid, onGrid = onGrid)
+        SubTabs(listOf("Pistas", "Artistas", "Álbumes", "Listas", "Cola"), tab, onTab)
         HorizontalDivider()
-        if (tab != 0) {
+        if (tab == QUEUE_TAB) {
+            QueueList(playerState, covers, onJump, onRemove, onClear, modifier = Modifier.weight(1f))
+        } else if (tab != 0) {
             val none = when (tab) {
                 1 -> "Aún no hay artistas con música descargada."
                 2 -> "Aún no hay álbumes con música descargada."
@@ -803,33 +796,27 @@ private fun DownloadedGridCell(track: PlayableTrack, covers: CoverLoader, onPlay
 }
 
 /**
- * La cola de reproducción («Reproduciendo»): un panel que cubre el contenido pero NO el mini reproductor (que queda delante, abajo).
- * Tocar una pista salta a ella; «Quitar» la saca (no la que suena); «Vaciar» deja solo la que suena; «Cerrar» vuelve al reproductor.
+ * La cola del reproductor (Descargado ▸ Cola): tocar una pista salta a ella; «Quitar» la saca (no la que suena);
+ * «Vaciar» deja solo la que suena.
  */
 @Composable
-private fun QueuePanel(
+private fun QueueList(
     state: PlayerUi,
     covers: CoverLoader,
-    modifier: Modifier,
-    onClose: () -> Unit,
     onJump: (Int) -> Unit,
     onRemove: (Int) -> Unit,
     onClear: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.currentIndex.coerceAtLeast(0))
-    Surface(color = MaterialTheme.colorScheme.background, modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Reproduciendo (${state.queue.size})", style = MaterialTheme.typography.titleMedium)
-                Row {
-                    TextButton(onClick = onClear, enabled = state.queue.size > 1) { Text("Vaciar") }
-                    TextButton(onClick = onClose) { Text("Cerrar") }
-                }
-            }
+    Column(modifier = modifier) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Reproduciendo (${state.queue.size})", style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = onClear, enabled = state.queue.size > 1) { Text("Vaciar") }
+        }
+        if (state.queue.isEmpty()) {
+            Text("La cola está vacía. Reproduce una pista desde «Pistas».", modifier = Modifier.padding(vertical = 12.dp))
+        } else {
             LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
                 itemsIndexed(state.queue, key = { index, item -> "$index-${item.uuid}" }) { index, item ->
                     val current = index == state.currentIndex
@@ -851,3 +838,6 @@ private fun QueuePanel(
         }
     }
 }
+
+/** Índice de la sub-pestaña «Cola» en Descargado. */
+private const val QUEUE_TAB = 4
