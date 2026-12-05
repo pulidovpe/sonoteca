@@ -96,7 +96,8 @@ import io.github.pulidovpe.sonoteca.ui.NowPlayingSheet
 import io.github.pulidovpe.sonoteca.ui.PlayerCover
 import io.github.pulidovpe.sonoteca.ui.LibraryKeys
 import io.github.pulidovpe.sonoteca.ui.ViewIcons
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.activity.compose.BackHandler
+import io.github.pulidovpe.sonoteca.download.TrackGroups
 import io.github.pulidovpe.sonoteca.playback.QueueItem
 import io.github.pulidovpe.sonoteca.playback.QueueMoves
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -178,8 +179,10 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     // sub-pestaña de Descargado: 0 pistas, 1 artistas, 2 álbumes, 3 listas, 4 cola (la cola del reproductor)
     var downloadedSub by rememberSaveable { mutableStateOf(0) }
-    // fila de Artistas o Álbumes a la que ir (la pide el menú ⋮ de una pista); la lista se desplaza hasta ella y la olvida
-    var focusKey by rememberSaveable { mutableStateOf<String?>(null) }
+    // vista de canciones de un artista (1) o de un álbum (2) abierta desde el menú ⋮ de una pista; 0 = ninguna
+    var detailKind by rememberSaveable { mutableStateOf(0) }
+    var detailArtist by rememberSaveable { mutableStateOf("") }
+    var detailAlbum by rememberSaveable { mutableStateOf("") }
     // si la cola se vacía, no debe quedar pendiente abrir el reproductor la próxima vez que suene algo
     LaunchedEffect(playerState.hasItem) {
         if (!playerState.hasItem) showPlayer = false
@@ -250,7 +253,10 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
                     )
                     Dest.Downloaded -> DownloadedTab(
                         tab = downloadedSub,
-                        onTab = { downloadedSub = it },
+                        onTab = {
+                            downloadedSub = it
+                            detailKind = 0
+                        },
                         playerState = playerState,
                         onJump = viewModel.player::jumpTo,
                         onRemove = viewModel.player::removeAt,
@@ -258,12 +264,20 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
                         onMove = viewModel.player::moveItem,
                         onPlayAfter = viewModel.player::playAfterCurrent,
                         onMoveToEnd = viewModel.player::moveToEnd,
-                        onShow = { sub, key ->
-                            downloadedSub = sub
-                            focusKey = key
+                        detailKind = detailKind,
+                        detailArtist = detailArtist,
+                        detailAlbum = detailAlbum,
+                        onShow = { kind, artist, album ->
+                            downloadedSub = kind
+                            detailKind = kind
+                            detailArtist = artist
+                            detailAlbum = album
                         },
-                        focusKey = focusKey,
-                        onFocused = { focusKey = null },
+                        onCloseDetail = { detailKind = 0 },
+                        onPlayTracks = { list, index ->
+                            onBeforePlay()
+                            viewModel.playTracks(list, index)
+                        },
                         covers = viewModel.covers,
                         loadSamples = viewModel::playlistCovers,
                         grid = gridView,
@@ -535,33 +549,12 @@ private fun libraryEntries(
 
 /** Esas filas en lista o en cuadrícula de 3 columnas; si no hay ninguna, un mensaje. */
 @Composable
-private fun LibraryEntries(
-    entries: List<LibraryItem>,
-    grid: Boolean,
-    busy: Boolean,
-    emptyText: String,
-    modifier: Modifier = Modifier,
-    focusKey: String? = null,
-    onFocused: () -> Unit = {},
-) {
-    val listState = rememberLazyListState()
-    val gridState = rememberLazyGridState()
-    // «Ir al artista / álbum» desde el menú de una pista: la fila pedida queda arriba (y se olvida la petición, esté o no)
-    LaunchedEffect(focusKey, entries, grid) {
-        if (focusKey != null) {
-            val index = entries.indexOfFirst { it.key == focusKey }
-            if (index >= 0) {
-                if (grid) gridState.scrollToItem(index) else listState.scrollToItem(index)
-            }
-            onFocused()
-        }
-    }
+private fun LibraryEntries(entries: List<LibraryItem>, grid: Boolean, busy: Boolean, emptyText: String, modifier: Modifier = Modifier) {
     if (entries.isEmpty()) {
         Text(emptyText, modifier = modifier.padding(vertical = 12.dp))
     } else if (grid) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            state = gridState,
             modifier = modifier,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -569,7 +562,7 @@ private fun LibraryEntries(
             gridItems(entries, key = { it.key }) { entry -> GridCell(entry, enabled = !busy) }
         }
     } else {
-        LazyColumn(state = listState, modifier = modifier) {
+        LazyColumn(modifier = modifier) {
             items(entries, key = { it.key }) { entry ->
                 SelectableRow(
                     title = entry.title,
@@ -640,9 +633,12 @@ private fun DownloadedTab(
     onMove: (Int, Int) -> Unit,
     onPlayAfter: (Int) -> Unit,
     onMoveToEnd: (Int) -> Unit,
-    onShow: (Int, String) -> Unit,
-    focusKey: String?,
-    onFocused: () -> Unit,
+    detailKind: Int,
+    detailArtist: String,
+    detailAlbum: String,
+    onShow: (Int, String, String) -> Unit,
+    onCloseDetail: () -> Unit,
+    onPlayTracks: (List<PlayableTrack>, Int) -> Unit,
     covers: CoverLoader,
     loadSamples: suspend (String) -> List<CoverSample>,
     grid: Boolean,
@@ -679,13 +675,29 @@ private fun DownloadedTab(
         HorizontalDivider()
         if (tab == QUEUE_TAB) {
             QueueList(playerState, covers, onJump, onRemove, onClear, onMove, onPlayAfter, onMoveToEnd, modifier = Modifier.weight(1f))
+        } else if ((tab == 1 && detailKind == 1) || (tab == 2 && detailKind == 2)) {
+            // «Ir al artista» / «Ir al álbum»: solo las canciones descargadas de ese artista o álbum
+            val shown = if (detailKind == 1) TrackGroups.ofArtist(playable, detailArtist) else TrackGroups.ofAlbum(playable, detailArtist, detailAlbum)
+            TrackGroupView(
+                title = if (detailKind == 1) detailArtist.ifEmpty { "(sin artista)" } else detailAlbum.ifEmpty { "(sin álbum)" },
+                subtitle = (if (detailKind == 1) "" else detailArtist.ifEmpty { "(sin artista)" } + " · ") + "${shown.size} canciones descargadas",
+                tracks = shown,
+                byAlbum = detailKind == 1,
+                playable = playable,
+                covers = covers,
+                onBack = onCloseDetail,
+                onPlayTracks = onPlayTracks,
+                onQueueTrack = onQueueTrack,
+                onShow = onShow,
+                modifier = Modifier.weight(1f),
+            )
         } else if (tab != 0) {
             val none = when (tab) {
                 1 -> "Aún no hay artistas con música descargada."
                 2 -> "Aún no hay álbumes con música descargada."
                 else -> "Aún no hay listas con música descargada."
             }
-            LibraryEntries(entries, grid, busy, emptyText = none, modifier = Modifier.weight(1f), focusKey = focusKey, onFocused = onFocused)
+            LibraryEntries(entries, grid, busy, emptyText = none, modifier = Modifier.weight(1f))
         } else if (playable.isEmpty()) {
             Text(
                 "Aún no has descargado música. En Biblioteca elige un artista, álbum o lista y pulsa «Descargar».",
@@ -705,8 +717,8 @@ private fun DownloadedTab(
                         onPlay = { onPlay(index) },
                         onQueueNext = { onQueueTrack(index, true) },
                         onQueueEnd = { onQueueTrack(index, false) },
-                        onGoArtist = { onShow(1, LibraryKeys.artist(track.albumArtist)) },
-                        onGoAlbum = { onShow(2, LibraryKeys.album(track.albumArtist, track.album)) },
+                        onGoArtist = { onShow(1, track.albumArtist, "") },
+                        onGoAlbum = { onShow(2, track.albumArtist, track.album) },
                     )
                 }
             }
@@ -719,8 +731,8 @@ private fun DownloadedTab(
                         onPlay = { onPlay(index) },
                         onQueueNext = { onQueueTrack(index, true) },
                         onQueueEnd = { onQueueTrack(index, false) },
-                        onGoArtist = { onShow(1, LibraryKeys.artist(track.albumArtist)) },
-                        onGoAlbum = { onShow(2, LibraryKeys.album(track.albumArtist, track.album)) },
+                        onGoArtist = { onShow(1, track.albumArtist, "") },
+                        onGoAlbum = { onShow(2, track.albumArtist, track.album) },
                     )
                 }
             }
@@ -860,6 +872,70 @@ private fun DownloadedGridCell(
                 )
             }
             TrackMenu(onQueueNext, onQueueEnd, onGoArtist, onGoAlbum)
+        }
+    }
+}
+
+/**
+ * Las canciones descargadas de un artista (agrupadas por álbum) o de un álbum, con «Atrás» para volver a la lista.
+ * Tocar una canción reproduce estas canciones, en este orden, desde ella.
+ */
+@Composable
+private fun TrackGroupView(
+    title: String,
+    subtitle: String,
+    tracks: List<PlayableTrack>,
+    byAlbum: Boolean,
+    playable: List<PlayableTrack>,
+    covers: CoverLoader,
+    onBack: () -> Unit,
+    onPlayTracks: (List<PlayableTrack>, Int) -> Unit,
+    onQueueTrack: (Int, Boolean) -> Unit,
+    onShow: (Int, String, String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BackHandler(onBack = onBack)
+    val groups = remember(tracks, byAlbum) {
+        if (byAlbum) TrackGroups.groupByAlbum(tracks) else listOf("" to TrackGroups.sortedForAlbum(tracks))
+    }
+    val ordered = remember(groups) { groups.flatMap { it.second } }
+    Column(modifier = modifier) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onBack) { Text("‹ Atrás") }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (ordered.isEmpty()) {
+            Text("Ya no hay canciones descargadas aquí.", modifier = Modifier.padding(vertical = 12.dp))
+        } else {
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                groups.forEach { (album, list) ->
+                    if (byAlbum) {
+                        item(key = "album-$album") {
+                            Text(
+                                album.ifEmpty { "(sin álbum)" },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                            )
+                        }
+                    }
+                    items(list, key = { it.uuid }) { track ->
+                        val globalIndex = playable.indexOfFirst { it.uuid == track.uuid }
+                        DownloadedRow(
+                            track = track,
+                            covers = covers,
+                            onPlay = { onPlayTracks(ordered, ordered.indexOfFirst { it.uuid == track.uuid }) },
+                            onQueueNext = { if (globalIndex >= 0) onQueueTrack(globalIndex, true) },
+                            onQueueEnd = { if (globalIndex >= 0) onQueueTrack(globalIndex, false) },
+                            onGoArtist = { onShow(1, track.albumArtist, "") },
+                            onGoAlbum = { onShow(2, track.albumArtist, track.album) },
+                        )
+                    }
+                }
+            }
         }
     }
 }

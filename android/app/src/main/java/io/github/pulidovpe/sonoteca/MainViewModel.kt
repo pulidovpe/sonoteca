@@ -94,6 +94,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (index in list.indices) player.play(list, index)
     }
 
+    /** Toca `tracks` (p. ej. las canciones de un artista o álbum) empezando por la pista `index`. */
+    fun playTracks(tracks: List<PlayableTrack>, index: Int) {
+        if (index in tracks.indices) player.play(tracks, index)
+    }
+
     /** Toca lo ya descargado de la selección del diálogo (artista, álbum o lista). */
     fun playSelection() {
         val selection = planSelection ?: return
