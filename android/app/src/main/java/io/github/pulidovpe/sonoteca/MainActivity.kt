@@ -454,6 +454,8 @@ private class LibraryItem(
     val right: String,
     val onClick: () -> Unit,
     val cover: @Composable (Modifier) -> Unit,
+    /** Todas sus pistas están descargadas: se ve en color y con la marca verde. */
+    val complete: Boolean = false,
 )
 
 /** Selector Lista / Cuadrícula como dos iconos pequeños (se recuerda entre sesiones). */
@@ -506,6 +508,7 @@ private fun libraryEntries(
             title = artist.name.ifEmpty { "(sin artista)" },
             subtitle = null,
             right = "${artist.downloaded}/${artist.tracks}",
+            complete = DownloadState.isComplete(artist.tracks, artist.downloaded),
             onClick = { onSelect(Selection.Artist(artist.name)) },
             cover = { modifier ->
                 CoverThumb(
@@ -521,6 +524,7 @@ private fun libraryEntries(
             title = album.album.ifEmpty { "(sin álbum)" },
             subtitle = album.artist.ifEmpty { "(sin artista)" },
             right = "${album.downloaded}/${album.tracks}",
+            complete = DownloadState.isComplete(album.tracks, album.downloaded),
             onClick = { onSelect(Selection.Album(album.artist, album.album)) },
             cover = { modifier ->
                 CoverThumb(
@@ -536,6 +540,7 @@ private fun libraryEntries(
             title = list.name,
             subtitle = null,
             right = "${list.downloaded}/${list.tracks}",
+            complete = DownloadState.isComplete(list.tracks, list.downloaded),
             onClick = { onSelect(Selection.Playlist(list.uuid, list.name)) },
             cover = { modifier ->
                 PlaylistCollage(covers, list.uuid, loadSamples, modifier = modifier, colored = DownloadState.isComplete(list.tracks, list.downloaded))
@@ -568,6 +573,7 @@ private fun LibraryEntries(entries: List<LibraryItem>, grid: Boolean, busy: Bool
                     enabled = !busy,
                     onClick = entry.onClick,
                     leading = { entry.cover(Modifier.size(48.dp)) },
+                    complete = entry.complete,
                 )
             }
         }
@@ -608,7 +614,10 @@ private fun GridCell(entry: LibraryItem, enabled: Boolean) {
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled) { entry.onClick() },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        entry.cover(Modifier.fillMaxWidth().aspectRatio(1f))
+        Box {
+            entry.cover(Modifier.fillMaxWidth().aspectRatio(1f))
+            if (entry.complete) VerifiedBadge(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
+        }
         Text(entry.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (entry.subtitle != null) Text(entry.subtitle, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(entry.right, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -802,6 +811,7 @@ private fun SelectableRow(
     enabled: Boolean,
     onClick: () -> Unit,
     leading: (@Composable () -> Unit)? = null,
+    complete: Boolean = false,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(enabled = enabled) { onClick() }.padding(vertical = 8.dp),
@@ -813,7 +823,10 @@ private fun SelectableRow(
             Text(title)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall)
         }
-        Text(right)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (complete) VerifiedBadge(size = 18.dp)
+            Text(right)
+        }
     }
 }
 
