@@ -26,6 +26,7 @@ Item {
         HoverHandler { id: cardHover }
 
         Column {
+            id: textColumn
             anchors.fill: parent
             anchors.margins: 12
             spacing: 10
@@ -46,6 +47,7 @@ Item {
                 }
             }
             Text {
+                id: titleText
                 width: parent.width
                 text: root.title
                 color: Theme.text
@@ -54,6 +56,7 @@ Item {
                 elide: Text.ElideRight
             }
             Text {
+                id: subtitleText
                 width: parent.width
                 text: root.subtitle
                 color: Theme.textDim
@@ -71,6 +74,24 @@ Item {
                 if (m.button === Qt.RightButton) { if (root.hasMenu) root.menuRequested() }
                 else root.clicked()
             }
+        }
+        // Nombre completo al pasar el ratón por el título o el subtítulo (la cuadrícula los recorta con «…»). Sin botones aceptados:
+        // los clics siguen llegando al MouseArea de debajo.
+        MouseArea {
+            id: nameHover
+            x: textColumn.x
+            y: textColumn.y + titleText.y
+            width: textColumn.width
+            height: titleText.height + textColumn.spacing + subtitleText.height
+            hoverEnabled: true
+            acceptedButtons: Qt.NoButton
+            cursorShape: Qt.PointingHandCursor
+        }
+        AppToolTip {
+            visible: nameHover.containsMouse && root.title !== ""
+            x: nameHover.x
+            y: nameHover.y - height - 4
+            text: root.title + (root.subtitle !== "" ? "\n" + root.subtitle : "")
         }
         // Botón de opciones (⋮) sobre la portada: aparece al pasar el ratón y abre el menú con todas las pistas del álbum
         Rectangle {

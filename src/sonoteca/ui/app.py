@@ -118,6 +118,7 @@ def run(db_path: Path | str | None = None, argv: list[str] | None = None) -> int
     engine.rootContext().setContextProperty("serverConfig", server_config)
     ui_prefs = PrefsController()
     engine.rootContext().setContextProperty("prefs", ui_prefs)
+    playlists.set_prefs(ui_prefs.store)           # la semilla de la portada de cada lista se guarda con las preferencias
 
     # Teclas multimedia (reproducir/pausa, siguiente, anterior): en la app y, en macOS, tambi\u00e9n globales
     media = MediaKeys()
@@ -140,6 +141,13 @@ def run(db_path: Path | str | None = None, argv: list[str] | None = None) -> int
     player.playingChanged.connect(publish_now_playing)
     player.currentChanged.connect(publish_now_playing)
     player.durationChanged.connect(publish_now_playing)
+
+    def prefetch_lyrics() -> None:
+        if player.playing:   # al sonar (no al restaurar la sesión en pausa): baja la letra en segundo plano si hay internet
+            lyrics.schedulePrefetch(player.currentId)
+
+    player.currentChanged.connect(prefetch_lyrics)
+    player.playingChanged.connect(prefetch_lyrics)
     media.install(app)
     mark("base de datos y controladores listos")
     engine.load(QUrl.fromLocalFile(str(QML_DIR / "Main.qml")))

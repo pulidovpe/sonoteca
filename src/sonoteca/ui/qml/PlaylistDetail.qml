@@ -86,6 +86,7 @@ Item {
                 PillButton { height: 44; label: page.listPlaying ? "Detener" : "Reproducir"; primary: true; enabled: page.items.length > 0; onClicked: page.playOrStop() }
                 PillButton { height: 44; label: "Aleatorio"; primary: player.shuffle; onClicked: page.shuffleList() }
                 PillButton { height: 44; label: "Agregar a la lista de reproducci\u00f3n"; enabled: page.items.length > 0; onClicked: player.addToQueue(page.ids) }
+                PillButton { height: 44; label: "Recrear portada"; enabled: page.items.length > 0; onClicked: playlists.regenerateCover(page.playlistId) }
                 PillButton { height: 44; label: "Renombrar"; onClicked: page.renameRequested(page.playlistId, page.info.name || "") }
                 PillButton { height: 44; label: "Eliminar"; onClicked: page.deleteRequested(page.playlistId, page.info.name || "") }
             }

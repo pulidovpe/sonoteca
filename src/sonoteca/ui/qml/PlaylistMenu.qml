@@ -12,6 +12,7 @@ AppMenu {
     signal deleteRequested(int playlistId, string name)
     property alias playItem: playItem            // para las pruebas
     property alias deleteItem: deleteItem
+    property alias coverItem: coverItem
 
     function openFor(id, name) {
         playlistId = id
@@ -49,6 +50,7 @@ AppMenu {
     }
     AppMenuSeparator { }
     AppMenuItem { text: "Renombrar\u2026"; onTriggered: root.renameRequested(root.playlistId, root.listName) }
+    AppMenuItem { id: coverItem; text: "Recrear portada"; enabled: root.ids.length > 0; onTriggered: playlists.regenerateCover(root.playlistId) }
     AppMenuSeparator { }
     AppMenuItem {
         id: deleteItem

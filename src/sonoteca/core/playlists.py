@@ -6,6 +6,7 @@ listas sola (ON DELETE CASCADE).
 """
 from __future__ import annotations
 
+import random
 import sqlite3
 
 MAX_NAME = 80
@@ -61,13 +62,21 @@ def list_playlists(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(_SUMMARY + " GROUP BY p.id ORDER BY p.name COLLATE NOCASE").fetchall()
 
 
-def cover_album_ids(conn: sqlite3.Connection, playlist_id: int, limit: int = 4) -> list[int]:
-    """Álbumes distintos de la lista, en el orden en que aparecen (para el collage de su portada)."""
+def cover_album_ids(conn: sqlite3.Connection, playlist_id: int, limit: int = 4, seed: int | None = None) -> list[int]:
+    """Álbumes distintos de la lista para el collage de su portada. Sin `seed`: los primeros, en el orden en que aparecen.
+    Con `seed`: `limit` álbumes elegidos al azar con esa semilla (misma semilla y mismos álbumes = misma portada)."""
     rows = conn.execute(
         "SELECT t.album_id FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id"
-        " WHERE pt.playlist_id = ? GROUP BY t.album_id ORDER BY MIN(pt.position) LIMIT ?",
-        (playlist_id, limit)).fetchall()
-    return [r["album_id"] for r in rows]
+        " WHERE pt.playlist_id = ? GROUP BY t.album_id ORDER BY MIN(pt.position)", (playlist_id,)).fetchall()
+    ids = [r["album_id"] for r in rows]
+    if seed is None:
+        return ids[:limit]
+    return random.Random(seed).sample(ids, min(limit, len(ids)))
+
+
+def default_cover_seed(playlist_id: int) -> int:
+    """Semilla de una lista que aún no se ha «recreado»: parece azar pero no cambia cada vez que se abre la app."""
+    return (int(playlist_id) * 2654435761 + 12345) % (2 ** 31) or 1
 
 
 def get_playlist(conn: sqlite3.Connection, playlist_id: int) -> sqlite3.Row | None:

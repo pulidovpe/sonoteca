@@ -142,6 +142,7 @@ Item {
                     Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
                     HoverHandler { id: cardHover }        // el botón ⋮ de encima no debe apagar el resaltado
                     Column {
+                        id: textColumn
                         anchors { fill: parent; margins: 12 }
                         spacing: 10
                         PlaylistCover {
@@ -150,7 +151,7 @@ Item {
                             fallback: Theme.coverColor(modelData.id)
                             albumIds: (playlists.revision, Theme.dataRevision, playlists.coverAlbums(modelData.id))
                         }
-                        Text { width: parent.width; text: modelData.name; color: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                        Text { id: listName; width: parent.width; text: modelData.name; color: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
                         Text {
                             width: parent.width
                             text: Theme.plural(modelData.tracks, "canci\u00f3n", "canciones") + (modelData.tracks > 0 ? " \u00b7 " + Theme.fmtLong(modelData.duration) : "")
@@ -169,6 +170,23 @@ Item {
                             if (m.button === Qt.RightButton) page.menuRequested(modelData.id, modelData.name)
                             else page.openPlaylist(modelData.id)
                         }
+                    }
+                    // Nombre completo al pasar el ratón (la cuadrícula lo recorta con «…»); no tapa los clics
+                    MouseArea {
+                        id: nameHover
+                        x: textColumn.x
+                        y: textColumn.y + listName.y
+                        width: textColumn.width
+                        height: listName.height
+                        hoverEnabled: true
+                        acceptedButtons: Qt.NoButton
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    AppToolTip {
+                        visible: nameHover.containsMouse && modelData.name !== ""
+                        x: nameHover.x
+                        y: nameHover.y - height - 4
+                        text: modelData.name
                     }
                     Rectangle {
                         width: 30; height: 30; radius: 15

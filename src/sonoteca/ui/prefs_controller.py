@@ -13,6 +13,11 @@ class PrefsController(QObject):
         super().__init__(parent)
         self._prefs = prefs or Prefs()
 
+    @property
+    def store(self) -> Prefs:
+        """El almacén de preferencias, para que otros controladores guarden valores en el mismo archivo (sin pisarse)."""
+        return self._prefs
+
     @Slot(str, bool, result=bool)
     def boolValue(self, key: str, default: bool) -> bool:
         value = self._prefs.get(key, default)
