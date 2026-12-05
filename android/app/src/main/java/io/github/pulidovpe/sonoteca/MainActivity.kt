@@ -165,6 +165,7 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
     val pairing by viewModel.pairing.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val message by viewModel.message.collectAsState()
+    val syncReport by viewModel.syncReport.collectAsState()
     val artists by viewModel.artists.collectAsState()
     val tracks by viewModel.trackCount.collectAsState()
     val playlists by viewModel.playlistCount.collectAsState()
@@ -302,6 +303,7 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
                     Dest.Desktop -> DesktopTab(
                         server = current?.let { "${it.host}:${it.port}" },
                         pendingPlays = pendingPlays,
+                        report = syncReport,
                         tracks = tracks,
                         playlists = playlists,
                         artists = artists.size,
@@ -747,6 +749,7 @@ private fun DownloadedTab(
 private fun DesktopTab(
     server: String?,
     pendingPlays: Int,
+    report: String?,
     tracks: Int,
     playlists: Int,
     artists: Int,
@@ -765,9 +768,18 @@ private fun DesktopTab(
                     "${SyncText.count(tracks, "pista", "pistas")} · ${SyncText.count(playlists, "lista", "listas")} · ${SyncText.count(artists, "artista", "artistas")} · ${SyncText.count(albums, "álbum", "álbumes")}",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Text("Los vídeos del escritorio no se sincronizan: solo audio.", style = MaterialTheme.typography.bodySmall)
+                if (report == null) Text("Los vídeos del escritorio no se sincronizan: solo audio.", style = MaterialTheme.typography.bodySmall)
                 if (pendingPlays > 0) {
-                    Text("$pendingPlays reproducciones por subir al escritorio (se envían al conectar).", style = MaterialTheme.typography.bodySmall)
+                    Text(SyncText.playsPending(pendingPlays), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (report != null) {
+            // el resumen de la última sincronización vive aquí (no en el aviso de arriba): se renueva al sincronizar y no se guarda al cerrar la app
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Última sincronización", style = MaterialTheme.typography.titleSmall)
+                    Text(report, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

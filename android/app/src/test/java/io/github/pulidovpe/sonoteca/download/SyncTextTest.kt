@@ -67,6 +67,14 @@ class SyncTextTest {
     }
 
     @Test
+    fun playsMessagesAgreeInNumber() {
+        assertEquals("Subida 1 reproducción al escritorio.", SyncText.playsUploaded(1))
+        assertEquals("Subidas 15 reproducciones al escritorio.", SyncText.playsUploaded(15))
+        assertEquals("1 reproducción por subir al escritorio (se envía al conectar).", SyncText.playsPending(1))
+        assertEquals("3 reproducciones por subir al escritorio (se envían al conectar).", SyncText.playsPending(3))
+    }
+
+    @Test
     fun downloadDeleteAndQueueMessagesAgreeInNumber() {
         assertEquals("Descargada 1 pista (3 MB).", SyncText.downloaded(1, "3 MB", 0, null))
         assertEquals("Descargadas 4 pistas (9 MB). Fallaron 2: sin red", SyncText.downloaded(4, "9 MB", 2, "sin red"))

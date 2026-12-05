@@ -82,7 +82,7 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
             .apply()
         summary(manifest) + when {
             uploaded == null -> " No se pudieron subir las reproducciones: se reintentará."
-            uploaded > 0 -> " Subidas $uploaded reproducciones al escritorio."
+            uploaded > 0 -> " ${SyncText.playsUploaded(uploaded)}"
             else -> ""
         }
     }

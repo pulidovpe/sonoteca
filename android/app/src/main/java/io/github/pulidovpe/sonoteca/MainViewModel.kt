@@ -50,6 +50,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val busy = MutableStateFlow(false)
     val message = MutableStateFlow<String?>(null)
 
+    /** Resumen de la última sincronización (huellas pendientes, archivos ausentes, vídeos…): se ve solo en la pestaña Escritorio. */
+    val syncReport = MutableStateFlow<String?>(null)
+
     /** Selección pendiente de confirmar (resumen antes de descargar) y progreso de la descarga en curso. */
     val plan = MutableStateFlow<DownloadPlan?>(null)
     val progress = MutableStateFlow<DownloadProgress?>(null)
@@ -167,7 +170,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val head = "Emparejado con ${paired.host}:${paired.port}."
         // El catálogo guardado puede ser de otro escritorio (otros UUID): se renueva al emparejar para que las descargas no den «pista desconocida».
         try {
-            "$head ${repository.sync(paired)}"
+            syncReport.value = repository.sync(paired)
+            notifyBriefly(head)
+            null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -177,7 +182,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun sync() {
         val current = pairing.value ?: return
-        launchBusy { repository.sync(current) }
+        launchBusy {
+            syncReport.value = repository.sync(current)
+            notifyBriefly("Catálogo sincronizado.")
+            null
+        }
     }
 
     fun choose(selection: Selection) {
@@ -258,6 +267,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun unpair() {
         repository.unpair()
         pairing.value = null
+        syncReport.value = null
         message.value = "Emparejamiento olvidado. Se conservan el catálogo y lo descargado; el catálogo se renueva al emparejar de nuevo."
     }
 
@@ -265,11 +275,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         message.value = null
     }
 
-    private fun launchBusy(block: suspend () -> String) {
+    /** Ejecuta `block` marcando «ocupado». Lo que devuelve es el aviso que se queda hasta «Cerrar» (errores…); `null` = ya avisó el propio bloque. */
+    private fun launchBusy(block: suspend () -> String?) {
         if (busy.value) return
         viewModelScope.launch {
             busy.value = true
-            message.value = try {
+            val text = try {
                 block()
             } catch (e: CancellationException) {
                 throw e
@@ -278,6 +289,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 busy.value = false
             }
+            if (text != null) message.value = text
         }
     }
 

@@ -86,6 +86,13 @@ object SyncText {
     fun confirmDelete(count: Int, label: String): String =
         "${pick(count, "Se borrará 1 pista", "Se borrarán $count pistas")} de «$label» de Música/Sonoteca. Tu escritorio y tu catálogo no se tocan."
 
+    /** Reproducciones subidas al escritorio al sincronizar. */
+    fun playsUploaded(n: Int): String = pick(n, "Subida 1 reproducción al escritorio.", "Subidas $n reproducciones al escritorio.")
+
+    /** Reproducciones del teléfono que aún no se han enviado. */
+    fun playsPending(n: Int): String =
+        "${count(n, "reproducción", "reproducciones")} por subir al escritorio (se ${pick(n, "envía", "envían")} al conectar)."
+
     /** Aviso al poner varias pistas a continuación o al final de la cola. */
     fun queued(count: Int, label: String, next: Boolean): String =
         "${count(count, "pista", "pistas")} de «$label» " + if (next) {
