@@ -94,7 +94,9 @@ import io.github.pulidovpe.sonoteca.ui.PlaylistCollage
 import io.github.pulidovpe.sonoteca.ui.MiniPlayerBar
 import io.github.pulidovpe.sonoteca.ui.NowPlayingSheet
 import io.github.pulidovpe.sonoteca.ui.PlayerCover
+import io.github.pulidovpe.sonoteca.ui.LibraryKeys
 import io.github.pulidovpe.sonoteca.ui.ViewIcons
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import io.github.pulidovpe.sonoteca.playback.QueueItem
 import io.github.pulidovpe.sonoteca.playback.QueueMoves
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -176,6 +178,8 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     // sub-pestaña de Descargado: 0 pistas, 1 artistas, 2 álbumes, 3 listas, 4 cola (la cola del reproductor)
     var downloadedSub by rememberSaveable { mutableStateOf(0) }
+    // fila de Artistas o Álbumes a la que ir (la pide el menú ⋮ de una pista); la lista se desplaza hasta ella y la olvida
+    var focusKey by rememberSaveable { mutableStateOf<String?>(null) }
     // si la cola se vacía, no debe quedar pendiente abrir el reproductor la próxima vez que suene algo
     LaunchedEffect(playerState.hasItem) {
         if (!playerState.hasItem) showPlayer = false
@@ -254,6 +258,12 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
                         onMove = viewModel.player::moveItem,
                         onPlayAfter = viewModel.player::playAfterCurrent,
                         onMoveToEnd = viewModel.player::moveToEnd,
+                        onShow = { sub, key ->
+                            downloadedSub = sub
+                            focusKey = key
+                        },
+                        focusKey = focusKey,
+                        onFocused = { focusKey = null },
                         covers = viewModel.covers,
                         loadSamples = viewModel::playlistCovers,
                         grid = gridView,
@@ -481,7 +491,7 @@ private fun libraryEntries(
 ): List<LibraryItem> = when (kind) {
     0 -> artists.filter { !onlyDownloaded || DownloadState.hasAny(it.downloaded) }.map { artist ->
         LibraryItem(
-            key = artist.name,
+            key = LibraryKeys.artist(artist.name),
             title = artist.name.ifEmpty { "(sin artista)" },
             subtitle = null,
             right = "${artist.downloaded}/${artist.tracks}",
@@ -496,7 +506,7 @@ private fun libraryEntries(
     }
     1 -> albums.filter { !onlyDownloaded || DownloadState.hasAny(it.downloaded) }.map { album ->
         LibraryItem(
-            key = album.artist + "||" + album.album,
+            key = LibraryKeys.album(album.artist, album.album),
             title = album.album.ifEmpty { "(sin álbum)" },
             subtitle = album.artist.ifEmpty { "(sin artista)" },
             right = "${album.downloaded}/${album.tracks}",
@@ -525,12 +535,33 @@ private fun libraryEntries(
 
 /** Esas filas en lista o en cuadrícula de 3 columnas; si no hay ninguna, un mensaje. */
 @Composable
-private fun LibraryEntries(entries: List<LibraryItem>, grid: Boolean, busy: Boolean, emptyText: String, modifier: Modifier = Modifier) {
+private fun LibraryEntries(
+    entries: List<LibraryItem>,
+    grid: Boolean,
+    busy: Boolean,
+    emptyText: String,
+    modifier: Modifier = Modifier,
+    focusKey: String? = null,
+    onFocused: () -> Unit = {},
+) {
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    // «Ir al artista / álbum» desde el menú de una pista: la fila pedida queda arriba (y se olvida la petición, esté o no)
+    LaunchedEffect(focusKey, entries, grid) {
+        if (focusKey != null) {
+            val index = entries.indexOfFirst { it.key == focusKey }
+            if (index >= 0) {
+                if (grid) gridState.scrollToItem(index) else listState.scrollToItem(index)
+            }
+            onFocused()
+        }
+    }
     if (entries.isEmpty()) {
         Text(emptyText, modifier = modifier.padding(vertical = 12.dp))
     } else if (grid) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
+            state = gridState,
             modifier = modifier,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -538,7 +569,7 @@ private fun LibraryEntries(entries: List<LibraryItem>, grid: Boolean, busy: Bool
             gridItems(entries, key = { it.key }) { entry -> GridCell(entry, enabled = !busy) }
         }
     } else {
-        LazyColumn(modifier = modifier) {
+        LazyColumn(state = listState, modifier = modifier) {
             items(entries, key = { it.key }) { entry ->
                 SelectableRow(
                     title = entry.title,
@@ -609,6 +640,9 @@ private fun DownloadedTab(
     onMove: (Int, Int) -> Unit,
     onPlayAfter: (Int) -> Unit,
     onMoveToEnd: (Int) -> Unit,
+    onShow: (Int, String) -> Unit,
+    focusKey: String?,
+    onFocused: () -> Unit,
     covers: CoverLoader,
     loadSamples: suspend (String) -> List<CoverSample>,
     grid: Boolean,
@@ -651,7 +685,7 @@ private fun DownloadedTab(
                 2 -> "Aún no hay álbumes con música descargada."
                 else -> "Aún no hay listas con música descargada."
             }
-            LibraryEntries(entries, grid, busy, emptyText = none, modifier = Modifier.weight(1f))
+            LibraryEntries(entries, grid, busy, emptyText = none, modifier = Modifier.weight(1f), focusKey = focusKey, onFocused = onFocused)
         } else if (playable.isEmpty()) {
             Text(
                 "Aún no has descargado música. En Biblioteca elige un artista, álbum o lista y pulsa «Descargar».",
@@ -671,6 +705,8 @@ private fun DownloadedTab(
                         onPlay = { onPlay(index) },
                         onQueueNext = { onQueueTrack(index, true) },
                         onQueueEnd = { onQueueTrack(index, false) },
+                        onGoArtist = { onShow(1, LibraryKeys.artist(track.albumArtist)) },
+                        onGoAlbum = { onShow(2, LibraryKeys.album(track.albumArtist, track.album)) },
                     )
                 }
             }
@@ -683,6 +719,8 @@ private fun DownloadedTab(
                         onPlay = { onPlay(index) },
                         onQueueNext = { onQueueTrack(index, true) },
                         onQueueEnd = { onQueueTrack(index, false) },
+                        onGoArtist = { onShow(1, LibraryKeys.artist(track.albumArtist)) },
+                        onGoAlbum = { onShow(2, LibraryKeys.album(track.albumArtist, track.album)) },
                     )
                 }
             }
@@ -749,22 +787,32 @@ private fun SelectableRow(
     }
 }
 
-/** Menú ⋮ de una pista descargada: ponerla a continuación o al final de la cola. */
+/** Menú ⋮ de una pista descargada: ponerla a continuación o al final de la cola, o ir a su artista o a su álbum. */
 @Composable
-private fun TrackMenu(onQueueNext: () -> Unit, onQueueEnd: () -> Unit) {
+private fun TrackMenu(onQueueNext: () -> Unit, onQueueEnd: () -> Unit, onGoArtist: () -> Unit, onGoAlbum: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { menu = true }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(36.dp)) { Text("⋮") }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Reproducir a continuación") }, onClick = { menu = false; onQueueNext() })
             DropdownMenuItem(text = { Text("Agregar al final de la cola") }, onClick = { menu = false; onQueueEnd() })
+            DropdownMenuItem(text = { Text("Ir al artista") }, onClick = { menu = false; onGoArtist() })
+            DropdownMenuItem(text = { Text("Ir al álbum") }, onClick = { menu = false; onGoAlbum() })
         }
     }
 }
 
 /** Una pista de la pestaña «Descargado» en lista: la portada de su álbum, tocar la reproduce; el menú ⋮ la pone en la cola. */
 @Composable
-private fun DownloadedRow(track: PlayableTrack, covers: CoverLoader, onPlay: () -> Unit, onQueueNext: () -> Unit, onQueueEnd: () -> Unit) {
+private fun DownloadedRow(
+    track: PlayableTrack,
+    covers: CoverLoader,
+    onPlay: () -> Unit,
+    onQueueNext: () -> Unit,
+    onQueueEnd: () -> Unit,
+    onGoArtist: () -> Unit,
+    onGoAlbum: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -781,13 +829,21 @@ private fun DownloadedRow(track: PlayableTrack, covers: CoverLoader, onPlay: () 
             )
         }
         Text(PlaybackQueue.formatTime((track.duration * 1000).toLong()))
-        TrackMenu(onQueueNext, onQueueEnd)
+        TrackMenu(onQueueNext, onQueueEnd, onGoArtist, onGoAlbum)
     }
 }
 
 /** Una pista descargada en cuadrícula: la portada de su álbum, el título y el artista debajo, y el menú ⋮. */
 @Composable
-private fun DownloadedGridCell(track: PlayableTrack, covers: CoverLoader, onPlay: () -> Unit, onQueueNext: () -> Unit, onQueueEnd: () -> Unit) {
+private fun DownloadedGridCell(
+    track: PlayableTrack,
+    covers: CoverLoader,
+    onPlay: () -> Unit,
+    onQueueNext: () -> Unit,
+    onQueueEnd: () -> Unit,
+    onGoArtist: () -> Unit,
+    onGoAlbum: () -> Unit,
+) {
     Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         CoverThumb(
             covers, CoverKeys.album(track.albumArtist, track.album), track.uuid, artist = false,
@@ -803,7 +859,7 @@ private fun DownloadedGridCell(track: PlayableTrack, covers: CoverLoader, onPlay
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            TrackMenu(onQueueNext, onQueueEnd)
+            TrackMenu(onQueueNext, onQueueEnd, onGoArtist, onGoAlbum)
         }
     }
 }
