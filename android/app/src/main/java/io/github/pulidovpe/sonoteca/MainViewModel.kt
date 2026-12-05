@@ -13,6 +13,7 @@ import io.github.pulidovpe.sonoteca.db.CoverSample
 import io.github.pulidovpe.sonoteca.playback.PlayerController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -109,11 +110,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var fadeJob: Job? = null
+
+    /** Aviso breve: se oculta solo a los 4 s (los errores y los resúmenes largos se quedan hasta «Cerrar»). */
+    private fun notifyBriefly(text: String) {
+        fadeJob?.cancel()
+        message.value = text
+        fadeJob = viewModelScope.launch {
+            delay(BRIEF_MESSAGE_MS)
+            if (message.value == text) message.value = null
+        }
+    }
+
     /** Desde la pestaña «Descargado»: una pista a continuación de la que suena, o al final de la cola. */
     fun queueTrack(index: Int, next: Boolean) {
         val track = playable.value.getOrNull(index) ?: return
         if (next) player.playNext(listOf(track)) else player.addToEnd(listOf(track))
-        message.value = if (next) "«${track.title}» sonará a continuación." else "«${track.title}» se agregó al final de la cola."
+        notifyBriefly(if (next) "«${track.title}» sonará a continuación." else "«${track.title}» se agregó al final de la cola.")
     }
 
     /** Lo ya descargado de la selección del diálogo, a continuación o al final de la cola. */
@@ -124,10 +137,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val tracks = repository.playableOf(selection)
                 if (tracks.isEmpty()) {
-                    message.value = "No hay pistas descargadas de «${selection.label}»."
+                    notifyBriefly("No hay pistas descargadas de «${selection.label}».")
                 } else {
                     if (next) player.playNext(tracks) else player.addToEnd(tracks)
-                    message.value = "${tracks.size} pistas de «${selection.label}» " + if (next) "sonarán a continuación." else "se agregaron al final de la cola."
+                    notifyBriefly("${tracks.size} pistas de «${selection.label}» " + if (next) "sonarán a continuación." else "se agregaron al final de la cola.")
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -282,3 +295,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 private const val KEY_GRID = "grid"
+
+/** Cuánto dura un aviso breve (p. ej. «sonará a continuación») antes de ocultarse solo. */
+private const val BRIEF_MESSAGE_MS = 4_000L
