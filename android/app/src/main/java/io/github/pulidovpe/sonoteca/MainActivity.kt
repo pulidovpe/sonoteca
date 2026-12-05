@@ -674,7 +674,7 @@ private fun DownloadedTab(
         SubTabs(listOf("Pistas", "Artistas", "Álbumes", "Listas", "Cola"), tab, onTab)
         HorizontalDivider()
         if (tab == QUEUE_TAB) {
-            QueueList(playerState, covers, onJump, onRemove, onClear, onMove, onPlayAfter, onMoveToEnd, modifier = Modifier.weight(1f))
+            QueueList(playerState, covers, onJump, onRemove, onClear, onMove, onPlayAfter, onMoveToEnd, onShow, modifier = Modifier.weight(1f))
         } else if ((tab == 1 && detailKind == 1) || (tab == 2 && detailKind == 2)) {
             // «Ir al artista» / «Ir al álbum»: solo las canciones descargadas de ese artista o álbum
             val shown = if (detailKind == 1) TrackGroups.ofArtist(playable, detailArtist) else TrackGroups.ofAlbum(playable, detailArtist, detailAlbum)
@@ -943,7 +943,7 @@ private fun TrackGroupView(
 /** Una fila de la cola: `id` es su índice en la cola REAL (no cambia mientras se arrastra) y sirve de clave estable. */
 private data class QueueRow(val id: Int, val item: QueueItem)
 
-/** Menú ⋮ de una pista de la cola. */
+/** Menú ⋮ de una pista de la cola: moverla, quitarla o ir a su artista o a su álbum. */
 @Composable
 private fun QueueRowMenu(
     canPlayAfter: Boolean,
@@ -952,6 +952,8 @@ private fun QueueRowMenu(
     onPlayAfter: () -> Unit,
     onMoveToEnd: () -> Unit,
     onRemove: () -> Unit,
+    onGoArtist: () -> Unit,
+    onGoAlbum: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Box {
@@ -960,13 +962,16 @@ private fun QueueRowMenu(
             DropdownMenuItem(text = { Text("Reproducir a continuación") }, enabled = canPlayAfter, onClick = { menu = false; onPlayAfter() })
             DropdownMenuItem(text = { Text("Mover al final") }, enabled = canMoveToEnd, onClick = { menu = false; onMoveToEnd() })
             DropdownMenuItem(text = { Text("Quitar de la cola") }, enabled = canRemove, onClick = { menu = false; onRemove() })
+            DropdownMenuItem(text = { Text("Ir al artista") }, onClick = { menu = false; onGoArtist() })
+            DropdownMenuItem(text = { Text("Ir al álbum") }, onClick = { menu = false; onGoAlbum() })
         }
     }
 }
 
 /**
  * La cola del reproductor (Descargado ▸ Cola): tocar una pista salta a ella; **mantener pulsada una fila y arrastrar** la reordena;
- * el menú ⋮ ofrece «Reproducir a continuación», «Mover al final» y «Quitar de la cola» (no la que suena); «Vaciar» deja solo la que suena.
+ * el menú ⋮ ofrece «Reproducir a continuación», «Mover al final», «Quitar de la cola» (no la que suena), «Ir al artista» e «Ir al álbum»;
+ * «Vaciar» deja solo la que suena.
  *
  * Mientras se arrastra solo se reordena una copia local; al soltar se envía UN movimiento al reproductor.
  */
@@ -980,6 +985,7 @@ private fun QueueList(
     onMove: (Int, Int) -> Unit,
     onPlayAfter: (Int) -> Unit,
     onMoveToEnd: (Int) -> Unit,
+    onShow: (Int, String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.currentIndex.coerceAtLeast(0))
@@ -1066,6 +1072,8 @@ private fun QueueList(
                             onPlayAfter = { onPlayAfter(row.id) },
                             onMoveToEnd = { onMoveToEnd(row.id) },
                             onRemove = { onRemove(row.id) },
+                            onGoArtist = { onShow(1, row.item.albumArtist, "") },
+                            onGoAlbum = { onShow(2, row.item.albumArtist, row.item.album) },
                         )
                     }
                 }
