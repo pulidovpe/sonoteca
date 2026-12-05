@@ -14,6 +14,8 @@ from sonoteca.core import paths
 class Settings:
     offline: bool = True  # sin conexión hasta que el usuario lo active
     contact: str = ""  # correo o URL: MusicBrainz y Wikimedia piden identificar la aplicación
+    fanart_key: str = ""         # respaldo opcional de portadas (fanart.tv): clave `api_key`; vacía = respaldo desactivado
+    fanart_client_key: str = ""  # clave personal opcional de fanart.tv (`client_key`)
     translate_lang: str = "ES"  # idioma al que se traducen las letras (código de DeepL)
     # Servidores alternativos (ver online/servers.py): los que añade el usuario y cuál está en uso
     lyrics_servers: list = field(default_factory=list)   # [{"id", "name", "url"}]  (compatibles con LRCLIB)
@@ -40,6 +42,8 @@ def load(apply_env: bool = True) -> Settings:
         data = json.loads(settings_path().read_text(encoding="utf-8"))
         settings.offline = bool(data.get("offline", settings.offline))
         settings.contact = str(data.get("contact", settings.contact))
+        settings.fanart_key = str(data.get("fanart_key", settings.fanart_key))
+        settings.fanart_client_key = str(data.get("fanart_client_key", settings.fanart_client_key))
         settings.translate_lang = str(data.get("translate_lang", settings.translate_lang))
         settings.lyrics_servers = [x for x in data.get("lyrics_servers", []) if isinstance(x, dict) and x.get("id")]
         settings.meta_servers = [x for x in data.get("meta_servers", []) if isinstance(x, dict) and x.get("id")]
@@ -55,6 +59,12 @@ def load(apply_env: bool = True) -> Settings:
     env_contact = paths.env("CONTACT")
     if env_contact:
         settings.contact = env_contact.strip()
+    env_fanart = paths.env("FANART_KEY")
+    if env_fanart:
+        settings.fanart_key = env_fanart.strip()
+    env_fanart_client = paths.env("FANART_CLIENT_KEY")
+    if env_fanart_client:
+        settings.fanart_client_key = env_fanart_client.strip()
     return settings
 
 

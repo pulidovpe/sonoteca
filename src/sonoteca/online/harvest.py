@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -32,6 +33,7 @@ ARTIST_SECONDS = 4.0
 RETRY_DAYS = 30
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 MAX_CONSECUTIVE_ERRORS = 5
+PAUSE_SECONDS = (30, 90, 180)   # tras 5 fallos seguidos se espera (cada vez más) en vez de rendirse; a la 4.ª vez sí se detiene
 _COMPILATION_ARTISTS = {"various artists", "varios artistas", "varios", "va", "v.a."}
 
 ProgressCb = Callable[[int, int, str], None]
@@ -144,11 +146,24 @@ def _do_artist(client: HttpClient, conn: sqlite3.Connection, artist_id: int) -> 
     return outcome
 
 
+def _wait(seconds: int, progress: ProgressCb | None, done: int, total: int, cancelled: Callable[[], bool],
+          sleep: Callable[[float], None]) -> bool:
+    """Espera `seconds` en tramos de 1 s avisando a la interfaz. False si se cancela mientras tanto."""
+    for left in range(seconds, 0, -1):
+        if cancelled():
+            return False
+        if progress and (left == seconds or left % 5 == 0):
+            progress(done, total, f"Los servicios no responden; reintentando en {left} s\u2026")
+        sleep(1)
+    return not cancelled()
+
+
 def run(conn: sqlite3.Connection, client: HttpClient, work: Plan, progress: ProgressCb | None = None,
-        cancelled: Callable[[], bool] = lambda: False) -> dict:
-    """Ejecuta el plan. Devuelve un resumen; un fallo de red aislado no detiene el proceso (5 seguidos, sí)."""
+        cancelled: Callable[[], bool] = lambda: False, sleep: Callable[[float], None] = time.sleep) -> dict:
+    """Ejecuta el plan. Devuelve un resumen. Un fallo de red aislado no detiene el proceso; tras 5 seguidos se hace una pausa
+    (30 s, luego 90 s, luego 180 s) y se continúa; si ni así se recupera, se detiene (lo pendiente se reintenta otro día)."""
     summary = {"covers": 0, "artists": 0, "unsure": 0, "notfound": 0, "errors": 0, "done": 0,
-               "total": work.total, "cancelled": False, "offline": False, "aborted": False}
+               "total": work.total, "cancelled": False, "offline": False, "aborted": False, "paused": 0}
     jobs = [("album", i) for i in work.albums] + [("artist", i) for i in work.artists]
     streak = 0
     for n, (kind, item_id) in enumerate(jobs, 1):
@@ -173,8 +188,15 @@ def run(conn: sqlite3.Connection, client: HttpClient, work: Plan, progress: Prog
             summary["errors"] += 1
             streak += 1
             if streak >= MAX_CONSECUTIVE_ERRORS:
-                summary["aborted"] = True
-                break
+                if summary["paused"] >= len(PAUSE_SECONDS):
+                    summary["aborted"] = True
+                    break
+                seconds = PAUSE_SECONDS[summary["paused"]]
+                summary["paused"] += 1
+                if not _wait(seconds, progress, n - 1, len(jobs), cancelled, sleep):
+                    summary["cancelled"] = True
+                    break
+                streak = 0
             continue
         streak = 0
         summary["done"] += 1

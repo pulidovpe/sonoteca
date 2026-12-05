@@ -7,6 +7,7 @@ Popup {
     property string error: ""
     property alias useInternetItem: useInternet  // para las pruebas
     property alias contactItem: contactField
+    property alias fanartKeyItem: fanartField
 
     modal: true
     focus: true
@@ -21,6 +22,8 @@ Popup {
     function openDialog() {
         useInternet.checked = !online.offline
         contactField.reset(online.contact, false)
+        fanartField.reset(online.fanartKey, false)
+        fanartClientField.reset(online.fanartClientKey, false)
         error = ""
         open()
     }
@@ -31,6 +34,7 @@ Popup {
             return
         }
         online.setContact(contact)
+        online.setFanartKeys(fanartField.text.trim(), fanartClientField.text.trim())
         online.setOffline(!useInternet.checked)
         close()
     }
@@ -54,6 +58,16 @@ Popup {
             font.pixelSize: 11
             text: "Esos servicios piden que cada aplicación se identifique. Este dato se envía en cada consulta, junto con el nombre de la aplicación. Puedes usar un correo o la dirección de tu perfil en GitHub."
         }
+        Text { text: "Respaldo de portadas (opcional)"; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
+        Text {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            color: Theme.textDim
+            font.pixelSize: 11
+            text: "Si Cover Art Archive no responde o no tiene una portada, se prueba fanart.tv (solo se le env\u00eda el identificador del \u00e1lbum de MusicBrainz y tu clave). Necesita una clave gratuita de fanart.tv y no se usa si dejas el campo vac\u00edo. Revisa las condiciones de fanart.tv antes de activarlo."
+        }
+        EditorField { id: fanartField; width: parent.width; key: "fanartKey"; label: "Clave de fanart.tv (api_key)" }
+        EditorField { id: fanartClientField; width: parent.width; key: "fanartClientKey"; label: "Clave personal de fanart.tv (opcional)" }
         Text { width: parent.width; visible: root.error !== ""; text: root.error; color: Theme.danger; font.pixelSize: 13; wrapMode: Text.WordWrap }
         Row {
             anchors.right: parent.right
