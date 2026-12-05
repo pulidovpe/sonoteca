@@ -98,6 +98,7 @@ import io.github.pulidovpe.sonoteca.ui.NowPlayingSheet
 import io.github.pulidovpe.sonoteca.ui.PlayerCover
 import io.github.pulidovpe.sonoteca.ui.LibraryKeys
 import io.github.pulidovpe.sonoteca.ui.ViewIcons
+import io.github.pulidovpe.sonoteca.ui.VerifiedBadge
 import androidx.activity.compose.BackHandler
 import io.github.pulidovpe.sonoteca.download.TrackGroups
 import io.github.pulidovpe.sonoteca.playback.QueueItem
