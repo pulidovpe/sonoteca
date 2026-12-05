@@ -5,6 +5,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 [versionado semántico](https://semver.org/lang/es/) mientras esté en alfa (0.x: la interfaz y la base de
 datos pueden cambiar entre versiones; la base se migra sola con `PRAGMA user_version`).
 
+## [1.0.28] - 2026-12-05
+**Android y herramientas: textos en singular y diagnóstico de sincronización fiel al servidor** (primera parte del pulido pedido por Pablo; el resumen largo de la sincronización solo en la pestaña Escritorio va aparte).
+- **Singular bien dicho** (Pablo vio «1 pistas están…»): «1 pista», «Falta 1 de 12 pistas», «no se puede descargar», «Descargada 1 pista», «Se borrará 1 pista»… en el resumen al sincronizar, el plan de descarga, el resultado de descargar y de borrar, la confirmación de borrar, los avisos de «a continuación / al final de la cola», las cabeceras de Descargado («1 artista», «1 álbum», «1 lista», «1 canción descargada») y la tarjeta de Escritorio. Antes todo salía en plural.
+  Los textos viven ahora en `download/SyncText.kt` (lógica pura, sin Android) con `SyncTextTest` (7 pruebas JVM **no ejecutadas con JUnit aquí**; sus 39 comprobaciones se compilaron y ejecutaron con el compilador real de Kotlin). Con varios elementos, el texto es el mismo de antes.
+- **`tools/diagnostico_sync.py`**: «sin huella vigente» se decidía comparando con el tamaño y la fecha **guardados en la base** y no con el archivo **real**, así que tras sincronizar seguía diciendo «aún por calcular» de pistas que el servidor ya había recalculado (era el falso «sin huella» de 112 pistas que vio Pablo). Ahora usa el archivo real, igual que el manifiesto, y los números coinciden con el aviso «calcula la huella de N archivos» del móvil. «Base por detrás del disco» sale aparte y aclara que no impide sincronizar (solo que títulos y tags pueden ir atrasados hasta usar «Buscar música»). Probado con una biblioteca de juguete (vigente, base atrasada, huella vieja, sin huella, ausente y vídeo).
+- Verificado aquí: sintaxis de todo `main/java` con el compilador real de Kotlin, `tools/check_imports.py` (0 problemas) y `ruff` limpio. **SIN compilar ni probar Compose/Gradle** (lo compila la CI).
+- Pendiente de la 1.0.28: el resumen largo de la sincronización solo en la pestaña Escritorio.
+
 ## [1.0.27] - 2026-12-04
 **Android: reproductor ampliado y mini reproductor delgado** (petición de Pablo; elegida la opción A). Solo Kotlin + versión Python.
 - **Mini reproductor delgado** (una fila, ~64 dp): portada de la pista, título y artista (o el error, si lo hay), «siguiente», reproducir/pausar y una línea fina de progreso. Sustituye a la tarjeta alta con deslizador, tiempos y chips.

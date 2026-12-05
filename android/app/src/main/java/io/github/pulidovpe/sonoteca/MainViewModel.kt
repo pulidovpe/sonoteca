@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.pulidovpe.sonoteca.db.AppDatabase
 import io.github.pulidovpe.sonoteca.download.DownloadPlan
 import io.github.pulidovpe.sonoteca.download.DownloadProgress
+import io.github.pulidovpe.sonoteca.download.SyncText
 import io.github.pulidovpe.sonoteca.net.SyncHttpException
 import io.github.pulidovpe.sonoteca.cover.CoverLoader
 import io.github.pulidovpe.sonoteca.db.CoverSample
@@ -146,7 +147,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     notifyBriefly("No hay pistas descargadas de «${selection.label}».")
                 } else {
                     if (next) player.playNext(tracks) else player.addToEnd(tracks)
-                    notifyBriefly("${tracks.size} pistas de «${selection.label}» " + if (next) "sonarán a continuación." else "se agregaron al final de la cola.")
+                    notifyBriefly(SyncText.queued(tracks.size, selection.label, next))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -218,7 +219,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             busy.value = true
             try {
                 val (deleted, failed) = repository.deleteDownloads(ask.selection)
-                message.value = "Borradas $deleted pistas del teléfono." + if (failed > 0) " No se pudieron borrar $failed." else ""
+                message.value = SyncText.deleted(deleted, failed)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

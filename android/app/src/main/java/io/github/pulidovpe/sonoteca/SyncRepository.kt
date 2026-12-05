@@ -15,6 +15,7 @@ import io.github.pulidovpe.sonoteca.db.TrackHashRow
 import io.github.pulidovpe.sonoteca.download.DownloadPlan
 import io.github.pulidovpe.sonoteca.download.DownloadProgress
 import io.github.pulidovpe.sonoteca.download.DownloadSummary
+import io.github.pulidovpe.sonoteca.download.SyncText
 import io.github.pulidovpe.sonoteca.download.TrackDownloader
 import io.github.pulidovpe.sonoteca.download.buildPlan
 import io.github.pulidovpe.sonoteca.net.Manifest
@@ -156,19 +157,8 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
 
     fun unpair() = store.clear()
 
-    private fun summary(m: Manifest): String {
-        val base = "${m.tracks.size} pistas y ${m.playlists.size} listas sincronizadas."
-        return buildString {
-            append(base)
-            if (m.pendingHash > 0) {
-                append(" El escritorio aún calcula la huella de ${m.pendingHash} archivos: esas pistas ya se ven, pero no se pueden descargar todavía; sincroniza otra vez en unos segundos.")
-            }
-            if (m.missingFiles > 0) {
-                append(" ${m.missingFiles} pistas están en la biblioteca del escritorio pero su archivo no está en su disco (¿disco externo desconectado o archivos movidos?): no se pueden descargar.")
-            }
-            if (m.videoTracks > 0) append(" Los ${m.videoTracks} vídeos del escritorio no se sincronizan (solo audio).")
-        }
-    }
+    private fun summary(m: Manifest): String =
+        SyncText.syncSummary(m.tracks.size, m.playlists.size, m.pendingHash, m.missingFiles, m.videoTracks)
 
     private fun io.github.pulidovpe.sonoteca.net.ManifestTrack.toEntity() = TrackEntity(
         uuid = uuid, hash = hash, size = size, format = format, title = title, artist = artist,
