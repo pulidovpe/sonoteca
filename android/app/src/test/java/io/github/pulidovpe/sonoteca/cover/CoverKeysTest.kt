@@ -38,6 +38,16 @@ class CoverKeysTest {
     }
 
     @Test
+    fun theTrackCoverKeyIsTheAlbumKeyOrAPerTrackOneWhenThereIsNoAlbum() {
+        assertEquals(CoverKeys.album("Juanes", "Mi Sangre"), CoverKeys.forTrack("Juanes", "Mi Sangre", "u1"))
+        assertEquals(CoverKeys.forTrack("Juanes", "Mi Sangre", "u1"), CoverKeys.forTrack("Juanes", "Mi Sangre", "u2"))
+        // sin artista de álbum ni álbum: una clave por pista (nunca la compartida de «vacío»)
+        assertNotEquals(CoverKeys.forTrack("", "", "u1"), CoverKeys.forTrack("", "", "u2"))
+        assertNotEquals(CoverKeys.forTrack("", "", "u1"), CoverKeys.album("", ""))
+        assertEquals(CoverKeys.forTrack("", "", "u1"), CoverKeys.forTrack("", "", "u1"))
+    }
+
+    @Test
     fun aNoCoverMarkerExpiresAfterADay() {
         assertFalse(CoverKeys.markerExpired(0))
         assertFalse(CoverKeys.markerExpired(CoverKeys.MARKER_TTL_MS))
