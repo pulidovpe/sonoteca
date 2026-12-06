@@ -192,6 +192,7 @@ class _Env:
         self.ctrl._prefetch_now()
         if self.ctrl._thread is not None:
             self.ctrl._thread.join(5)
+        _pump()
 
     def restore(self):
         self.lc.flow.fetch_lyrics = self.original
@@ -199,6 +200,18 @@ class _Env:
 
 def _active(timer):
     return timer.isActive() if hasattr(timer, "isActive") else timer.active
+
+
+def _pump():
+    """Las señales emitidas desde el hilo de trabajo llegan en cola: hay que procesar eventos para que se entreguen
+    (en la aplicación lo hace el bucle de eventos)."""
+    try:
+        from PySide6.QtCore import QCoreApplication
+    except ImportError:
+        return
+    app = QCoreApplication.instance()
+    if app is not None:
+        app.processEvents()
 
 
 def _with_lyrics(tmp_path, offline, body):
@@ -210,7 +223,7 @@ def _with_lyrics(tmp_path, offline, body):
             env.restore()
 
 
-def test_playing_a_song_downloads_its_lyrics_in_the_background_when_internet_is_on(tmp_path):
+def test_playing_a_song_downloads_its_lyrics_in_the_background_when_internet_is_on(tmp_path, qapp):
     def body(env):
         env.prefetch(env.track)
         assert env.calls == [(env.track, False)] and [i for i, _ in env.ready] == [env.track]
@@ -219,7 +232,7 @@ def test_playing_a_song_downloads_its_lyrics_in_the_background_when_internet_is_
     assert _with_lyrics(tmp_path, False, body)
 
 
-def test_nothing_is_requested_with_the_offline_mode_on(tmp_path):
+def test_nothing_is_requested_with_the_offline_mode_on(tmp_path, qapp):
     def body(env):
         env.prefetch(env.track)
         assert env.calls == [] and env.ctrl._thread is None
@@ -227,7 +240,7 @@ def test_nothing_is_requested_with_the_offline_mode_on(tmp_path):
     assert _with_lyrics(tmp_path, True, body)
 
 
-def test_it_does_not_ask_again_for_lyrics_already_stored_or_recently_not_found(tmp_path):
+def test_it_does_not_ask_again_for_lyrics_already_stored_or_recently_not_found(tmp_path, qapp):
     def body(env):
         lyrics_store.save_lyrics(env.conn, env.track, plain="hola", synced=None)
         env.prefetch(env.track)
@@ -249,7 +262,7 @@ def test_it_does_not_ask_again_for_lyrics_already_stored_or_recently_not_found(t
 
 
 @pytest.mark.parametrize("which", ["unknown_artist", "temporary", "zero", "missing"])
-def test_it_skips_tracks_that_cannot_have_lyrics(tmp_path, which):
+def test_it_skips_tracks_that_cannot_have_lyrics(tmp_path, which, qapp):
     def body(env):
         track = {"unknown_artist": env.anonymous, "temporary": -3, "zero": 0, "missing": 99999}[which]
         env.prefetch(track)
@@ -258,7 +271,7 @@ def test_it_skips_tracks_that_cannot_have_lyrics(tmp_path, which):
     assert _with_lyrics(tmp_path, False, body)
 
 
-def test_failures_in_the_background_never_reach_the_screen(tmp_path):
+def test_failures_in_the_background_never_reach_the_screen(tmp_path, qapp):
     def body(env):
         def broken(track_id):
             raise OnlineError("LRCLIB está saturado")
@@ -272,7 +285,7 @@ def test_failures_in_the_background_never_reach_the_screen(tmp_path):
     assert _with_lyrics(tmp_path, False, body)
 
 
-def test_a_busy_controller_retries_a_little_later_instead_of_complaining(tmp_path):
+def test_a_busy_controller_retries_a_little_later_instead_of_complaining(tmp_path, qapp):
     def body(env):
         env.ctrl._busy = True                                                              # p. ej. traduciendo
         env.ctrl.schedulePrefetch(env.track)
@@ -290,11 +303,12 @@ def test_a_busy_controller_retries_a_little_later_instead_of_complaining(tmp_pat
     assert _with_lyrics(tmp_path, False, body)
 
 
-def test_the_background_download_does_not_block_what_the_user_asks_for_afterwards(tmp_path):
+def test_the_background_download_does_not_block_what_the_user_asks_for_afterwards(tmp_path, qapp):
     def body(env):
         env.prefetch(env.track)
         env.ctrl.request(env.track, True)
         env.ctrl._thread.join(5)
+        _pump()
         assert env.calls == [(env.track, False), (env.track, True)] and env.errors == []
         return True
     assert _with_lyrics(tmp_path, False, body)
