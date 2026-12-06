@@ -27,10 +27,7 @@ data class DownloadProgress(
 }
 
 data class DownloadSummary(val ok: Int, val failed: Int, val bytes: Long, val firstError: String?) {
-    fun text(): String {
-        val base = "Descargadas $ok pistas (${formatBytes(bytes)})."
-        return if (failed > 0) "$base Fallaron $failed: $firstError" else base
-    }
+    fun text(): String = SyncText.downloaded(ok, formatBytes(bytes), failed, firstError)
 }
 
 /**

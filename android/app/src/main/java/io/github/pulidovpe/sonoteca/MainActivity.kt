@@ -60,6 +60,7 @@ import io.github.pulidovpe.sonoteca.db.PlayableTrack
 import io.github.pulidovpe.sonoteca.db.PlaylistRow
 import io.github.pulidovpe.sonoteca.download.DownloadPlan
 import io.github.pulidovpe.sonoteca.download.DownloadProgress
+import io.github.pulidovpe.sonoteca.download.SyncText
 import io.github.pulidovpe.sonoteca.download.formatBytes
 import io.github.pulidovpe.sonoteca.playback.PlaybackModes
 import io.github.pulidovpe.sonoteca.playback.PlaybackQueue
@@ -97,6 +98,7 @@ import io.github.pulidovpe.sonoteca.ui.NowPlayingSheet
 import io.github.pulidovpe.sonoteca.ui.PlayerCover
 import io.github.pulidovpe.sonoteca.ui.LibraryKeys
 import io.github.pulidovpe.sonoteca.ui.ViewIcons
+import io.github.pulidovpe.sonoteca.ui.VerifiedBadge
 import androidx.activity.compose.BackHandler
 import io.github.pulidovpe.sonoteca.download.TrackGroups
 import io.github.pulidovpe.sonoteca.playback.QueueItem
@@ -164,6 +166,7 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
     val pairing by viewModel.pairing.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val message by viewModel.message.collectAsState()
+    val syncReport by viewModel.syncReport.collectAsState()
     val artists by viewModel.artists.collectAsState()
     val tracks by viewModel.trackCount.collectAsState()
     val playlists by viewModel.playlistCount.collectAsState()
@@ -301,6 +304,7 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
                     Dest.Desktop -> DesktopTab(
                         server = current?.let { "${it.host}:${it.port}" },
                         pendingPlays = pendingPlays,
+                        report = syncReport,
                         tracks = tracks,
                         playlists = playlists,
                         artists = artists.size,
@@ -385,7 +389,7 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
             onDismissRequest = viewModel::dismissDelete,
             title = { Text("¿Borrar del teléfono?") },
             text = {
-                Text("Se borrarán ${ask.count} pistas de «${ask.selection.label}» de Música/Sonoteca. Tu escritorio y tu catálogo no se tocan.")
+                Text(SyncText.confirmDelete(ask.count, ask.selection.label))
             },
             confirmButton = { TextButton(onClick = viewModel::confirmDelete) { Text("Borrar") } },
             dismissButton = { TextButton(onClick = viewModel::dismissDelete) { Text("Cancelar") } },
@@ -393,23 +397,16 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
     }
 }
 
-private fun planText(plan: DownloadPlan): String = when {
-    plan.pending.isEmpty() && plan.notReady == 0 && plan.unavailable == 0 -> "Las ${plan.totalTracks} pistas ya están descargadas."
-    plan.pending.isEmpty() -> buildString {
-        append("No hay nada que descargar ahora.")
-        if (plan.notReady > 0) append(" ${plan.notReady} pistas aún no están listas en el escritorio (recalcula su huella): sincroniza otra vez en unos segundos.")
-        if (plan.unavailable > 0) append(" ${plan.unavailable} pistas no están en el disco del escritorio (¿disco externo desconectado o archivos movidos?).")
-    }
-    else -> buildString {
-        append("Faltan ${plan.pending.size} de ${plan.totalTracks} pistas (${formatBytes(plan.pendingBytes)}).")
-        if (plan.replacing > 0) append(" ${plan.replacing} cambiaron en el escritorio y se bajarán de nuevo.")
-        append("\nEspacio libre en el teléfono: ${formatBytes(plan.freeBytes)}.")
-        if (!plan.fits) append("\nNo hay espacio suficiente (se deja un margen de 200 MB).")
-        append("\nSe guardarán en Música/Sonoteca.")
-        if (plan.notReady > 0) append("\n${plan.notReady} pistas más aún no están listas en el escritorio: sincroniza otra vez en unos segundos.")
-        if (plan.unavailable > 0) append("\n${plan.unavailable} pistas más no están en el disco del escritorio y no se pueden descargar.")
-    }
-}
+private fun planText(plan: DownloadPlan): String = SyncText.plan(
+    totalTracks = plan.totalTracks,
+    pendingCount = plan.pending.size,
+    pendingBytesText = formatBytes(plan.pendingBytes),
+    replacing = plan.replacing,
+    freeBytesText = formatBytes(plan.freeBytes),
+    fits = plan.fits,
+    notReady = plan.notReady,
+    unavailable = plan.unavailable,
+)
 
 @Composable
 private fun DownloadCard(progress: DownloadProgress, onCancel: () -> Unit) {
@@ -458,6 +455,8 @@ private class LibraryItem(
     val right: String,
     val onClick: () -> Unit,
     val cover: @Composable (Modifier) -> Unit,
+    /** Todas sus pistas están descargadas: se ve en color y con la marca verde. */
+    val complete: Boolean = false,
 )
 
 /** Selector Lista / Cuadrícula como dos iconos pequeños (se recuerda entre sesiones). */
@@ -510,6 +509,7 @@ private fun libraryEntries(
             title = artist.name.ifEmpty { "(sin artista)" },
             subtitle = null,
             right = "${artist.downloaded}/${artist.tracks}",
+            complete = DownloadState.isComplete(artist.tracks, artist.downloaded),
             onClick = { onSelect(Selection.Artist(artist.name)) },
             cover = { modifier ->
                 CoverThumb(
@@ -525,6 +525,7 @@ private fun libraryEntries(
             title = album.album.ifEmpty { "(sin álbum)" },
             subtitle = album.artist.ifEmpty { "(sin artista)" },
             right = "${album.downloaded}/${album.tracks}",
+            complete = DownloadState.isComplete(album.tracks, album.downloaded),
             onClick = { onSelect(Selection.Album(album.artist, album.album)) },
             cover = { modifier ->
                 CoverThumb(
@@ -540,6 +541,7 @@ private fun libraryEntries(
             title = list.name,
             subtitle = null,
             right = "${list.downloaded}/${list.tracks}",
+            complete = DownloadState.isComplete(list.tracks, list.downloaded),
             onClick = { onSelect(Selection.Playlist(list.uuid, list.name)) },
             cover = { modifier ->
                 PlaylistCollage(covers, list.uuid, loadSamples, modifier = modifier, colored = DownloadState.isComplete(list.tracks, list.downloaded))
@@ -572,6 +574,7 @@ private fun LibraryEntries(entries: List<LibraryItem>, grid: Boolean, busy: Bool
                     enabled = !busy,
                     onClick = entry.onClick,
                     leading = { entry.cover(Modifier.size(48.dp)) },
+                    complete = entry.complete,
                 )
             }
         }
@@ -612,7 +615,10 @@ private fun GridCell(entry: LibraryItem, enabled: Boolean) {
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled) { entry.onClick() },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        entry.cover(Modifier.fillMaxWidth().aspectRatio(1f))
+        Box {
+            entry.cover(Modifier.fillMaxWidth().aspectRatio(1f))
+            if (entry.complete) VerifiedBadge(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
+        }
         Text(entry.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (entry.subtitle != null) Text(entry.subtitle, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(entry.right, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -666,11 +672,11 @@ private fun DownloadedTab(
         }
         Text(
             when (tab) {
-                0 -> "${playable.size} pistas en el teléfono"
-                1 -> "${entries.size} artistas con música en el teléfono"
-                2 -> "${entries.size} álbumes con música en el teléfono"
-                3 -> "${entries.size} listas con música en el teléfono"
-                else -> "${playerState.queue.size} pistas en la cola"
+                0 -> "${SyncText.count(playable.size, "pista", "pistas")} en el teléfono"
+                1 -> "${SyncText.count(entries.size, "artista", "artistas")} con música en el teléfono"
+                2 -> "${SyncText.count(entries.size, "álbum", "álbumes")} con música en el teléfono"
+                3 -> "${SyncText.count(entries.size, "lista", "listas")} con música en el teléfono"
+                else -> "${SyncText.count(playerState.queue.size, "pista", "pistas")} en la cola"
             },
             style = MaterialTheme.typography.bodySmall,
         )
@@ -683,7 +689,7 @@ private fun DownloadedTab(
             val shown = if (detailKind == 1) TrackGroups.ofArtist(playable, detailArtist) else TrackGroups.ofAlbum(playable, detailArtist, detailAlbum)
             TrackGroupView(
                 title = if (detailKind == 1) detailArtist.ifEmpty { "(sin artista)" } else detailAlbum.ifEmpty { "(sin álbum)" },
-                subtitle = (if (detailKind == 1) "" else detailArtist.ifEmpty { "(sin artista)" } + " · ") + "${shown.size} canciones descargadas",
+                subtitle = (if (detailKind == 1) "" else detailArtist.ifEmpty { "(sin artista)" } + " · ") + SyncText.pick(shown.size, "1 canción descargada", "${shown.size} canciones descargadas"),
                 tracks = shown,
                 byAlbum = detailKind == 1,
                 playable = playable,
@@ -753,6 +759,7 @@ private fun DownloadedTab(
 private fun DesktopTab(
     server: String?,
     pendingPlays: Int,
+    report: String?,
     tracks: Int,
     playlists: Int,
     artists: Int,
@@ -767,10 +774,22 @@ private fun DesktopTab(
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (server != null) "Emparejado con $server" else "Sin emparejar: lo descargado se reproduce igual, sin servidor.")
-                Text("$tracks pistas · $playlists listas · $artists artistas · $albums álbumes", style = MaterialTheme.typography.bodySmall)
-                Text("Los vídeos del escritorio no se sincronizan: solo audio.", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "${SyncText.count(tracks, "pista", "pistas")} · ${SyncText.count(playlists, "lista", "listas")} · ${SyncText.count(artists, "artista", "artistas")} · ${SyncText.count(albums, "álbum", "álbumes")}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (report == null) Text("Los vídeos del escritorio no se sincronizan: solo audio.", style = MaterialTheme.typography.bodySmall)
                 if (pendingPlays > 0) {
-                    Text("$pendingPlays reproducciones por subir al escritorio (se envían al conectar).", style = MaterialTheme.typography.bodySmall)
+                    Text(SyncText.playsPending(pendingPlays), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (report != null) {
+            // el resumen de la última sincronización vive aquí (no en el aviso de arriba): se renueva al sincronizar y no se guarda al cerrar la app
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Última sincronización", style = MaterialTheme.typography.titleSmall)
+                    Text(report, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -793,6 +812,7 @@ private fun SelectableRow(
     enabled: Boolean,
     onClick: () -> Unit,
     leading: (@Composable () -> Unit)? = null,
+    complete: Boolean = false,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(enabled = enabled) { onClick() }.padding(vertical = 8.dp),
@@ -804,7 +824,10 @@ private fun SelectableRow(
             Text(title)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall)
         }
-        Text(right)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (complete) VerifiedBadge(size = 18.dp)
+            Text(right)
+        }
     }
 }
 

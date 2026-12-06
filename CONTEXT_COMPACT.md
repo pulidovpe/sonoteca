@@ -1,4 +1,4 @@
-# Sonoteca — CONTEXTO COMPACTO (v1.0.27)
+# Sonoteca — CONTEXTO COMPACTO (v1.0.28)
 
 > Pégalo al inicio de un chat nuevo del **agente principal** (app, sincronización, Android). Va **junto con el árbol del repo**: lo más seguro es
 > `git archive --format=zip -o ~/Desktop/sonoteca-arbol.zip HEAD` desde la rama de trabajo, ya fusionada con `origin/main` (el zip de mis entregas
@@ -29,7 +29,7 @@
   (`java Archivo.java`) contra el servidor Python. Usa rutas absolutas y `bash -c` (el shell por defecto es `sh`: sin `<( )`).
 
 ## Estado (2026-11-17)
-- **App de escritorio** (Python 3.12 + PySide6/QML, SQLite **esquema v10**): ver «Qué es / Mapa / UI / Trampas» abajo. Versión actual **1.0.27**. `main` trae todo hasta 1.0.26 (PR de `pr/android-1.0.22-a-1.0.26`, 2026-12-04); la rama de trabajo es `feature/android-2` (desde `main`): `feature/android` quedó con otro historial, no usarla.
+- **App de escritorio** (Python 3.12 + PySide6/QML, SQLite **esquema v10**): ver «Qué es / Mapa / UI / Trampas» abajo. Versión actual **1.0.28** (en curso en `feature/android-3`). `main` trae hasta la 1.0.27 (PR #18, 2026-12-05). `feature/android` y `feature/android-2` ya están fusionadas u obsoletas (la primera tiene otro historial): no usarlas.
 - **Sincronización con Android** (HECHA y verificada por USB con tu biblioteca): servidor HTTPS en `src/sonoteca/sync/` (`manifest, merge, pairing, tls, server, usb`), comandos `sonoteca sync-serve [--solo-usb]
   [--sin-adb]` y `sync-devices`. Protocolo en `docs/SYNC.md`. Decisiones: identidad estable `tracks.uuid` + `files.content_hash` (SHA-256 con caché); **HTTPS autofirmado con la huella fijada** al
   emparejar (código de 6 dígitos de un solo uso → token); listas con `uuid`/`updated_at` y «última modificación gana» + `deleted_playlists`; manifiesto con `pending_hash` (si > 0, **no se borra nada local**);
@@ -49,7 +49,7 @@
   (sin verificar), pruebas de instrumentación (no hacen falta y fallan en Xiaomi).
 
 ## Entorno de Pablo (comandos que funcionan)
-- Mac M4 Pro, zsh. Repo: `/Users/pulidovpe/workspace/mis-proyectos/sonoteca` (rama de trabajo `feature/android-2`, creada desde `main` el 2026-12-04). El comando `sonoteca` de su venv apunta a la carpeta VIEJA `musicapp/src` (1.0.0): usar
+- Mac M4 Pro, zsh. Repo: `/Users/pulidovpe/workspace/mis-proyectos/sonoteca` (rama de trabajo `feature/android-3`, creada desde `main` el 2026-12-05). El comando `sonoteca` de su venv apunta a la carpeta VIEJA `musicapp/src` (1.0.0): usar
   `PYTHONPATH=src /Users/pulidovpe/workspace/mis-proyectos/musicapp/venv/bin/python -m sonoteca …` (a ese venv hubo que instalarle `cryptography`) o `VENV_DIR=venv ./packaging/dev_setup.sh`.
 - Servidor: `export SONOTECA_DATA_DIR="$HOME/sonoteca-dev"` y `… -m sonoteca sync-serve --solo-usb` (la cabecera imprime la carpeta de datos: **comprobarla** en cada terminal nueva; sin el `export` usa la biblioteca real). GUI de prueba:
   igual con `… -m sonoteca gui`. Si el certificado cambia (otra carpeta de datos) el móvil rechaza: «Olvidar» y emparejar de nuevo.
