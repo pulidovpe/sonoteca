@@ -5,6 +5,17 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 [versionado semántico](https://semver.org/lang/es/) mientras esté en alfa (0.x: la interfaz y la base de
 datos pueden cambiar entre versiones; la base se migra sola con `PRAGMA user_version`).
 
+## [1.0.29] - 2026-12-06
+**Letras y traducciones en el móvil — parte 1: el servidor** (petición de Pablo: letras, y también las traducciones). El móvil aún no las usa: esta entrega solo prepara el servidor.
+- **Decisión de diseño**: el móvil **no vuelve a leer el LRC**. El servidor manda las líneas ya armadas como las arma el escritorio (`core.lyrics.build_lines`) y las traducciones alineadas línea por línea con ellas; así no puede desalinear una traducción por interpretar el LRC distinto, y no hay que reescribir y mantener un segundo lector en Kotlin.
+- `GET /v1/tracks/{uuid}/lyrics` conserva `synced_lrc`, `original_text` y `language` y **añade** `synced`, `lines` (`[{"t": ms, "text": …}]`, `t = -1` si no hay tiempos), `translations` (`[{"lang", "provider", "lines"}]`, solo las alineadas) y `rev`.
+- El **manifiesto** anuncia `lyrics_rev` por pista (`null` si no hay letra): una huella corta de la letra y de todas sus traducciones, igual a la `rev` de la ruta. Así el móvil volverá a pedir la letra solo cuando cambie (p. ej. si se tradujo después de bajarla). Se calcula con dos consultas para todo el catálogo.
+- Cambios compatibles (la API sigue en v1; un móvil anterior ignora los campos nuevos). `docs/SYNC.md` actualizado.
+- Código nuevo: `sync/lyrics_payload.py`. Pruebas nuevas: `tests/test_sync_lyrics.py` (9).
+- Verificado aquí con **pytest real**: 106 pruebas en verde (las de sincronización —servidor, manifiesto, portadas, mezcla, reproducciones, esquema— y las de letras del escritorio), y `ruff` limpio. El móvil, **sin tocar** en esta entrega.
+- Pendiente de la 1.0.29: parte 2 (el móvil baja y guarda letras y traducciones) y parte 3 (la pestaña «Letras» del reproductor, con la línea que suena resaltada y las traducciones).
+- Datos de Pablo: 216 pistas con letra (205 sincronizadas) en la base de pruebas y 260 (247) en la real.
+
 ## [1.0.28] - 2026-12-05
 **Android y herramientas: textos en singular y diagnóstico de sincronización fiel al servidor** (primera parte del pulido pedido por Pablo; el resumen largo de la sincronización solo en la pestaña Escritorio va aparte).
 - **Singular bien dicho** (Pablo vio «1 pistas están…»): «1 pista», «Falta 1 de 12 pistas», «no se puede descargar», «Descargada 1 pista», «Se borrará 1 pista»… en el resumen al sincronizar, el plan de descarga, el resultado de descargar y de borrar, la confirmación de borrar, los avisos de «a continuación / al final de la cola», las cabeceras de Descargado («1 artista», «1 álbum», «1 lista», «1 canción descargada») y la tarjeta de Escritorio. Antes todo salía en plural.

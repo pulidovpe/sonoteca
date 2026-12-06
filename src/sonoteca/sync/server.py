@@ -19,6 +19,7 @@ from urllib.parse import urlencode
 from ..core import content_hash
 from ..core.db import connect
 from . import API_VERSION, DEFAULT_PORT, merge, pairing, plays, tls
+from .lyrics_payload import lyrics_payload
 from .manifest import build_manifest
 
 MAX_BODY = 2 * 1024 * 1024
@@ -381,13 +382,11 @@ class _Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
         else:
-            lyr = conn.execute("SELECT synced_lrc, original_text, language, instrumental FROM lyrics"
-                               " WHERE track_id = ?", (row["id"],)).fetchone()
-            if lyr is None or lyr["instrumental"] or not ((lyr["synced_lrc"] or "") or (lyr["original_text"] or "")):
+            payload = lyrics_payload(conn, row["id"])
+            if payload is None:
                 self._error(404, "la pista no tiene letra")
                 return
-            self._json(200, {"synced_lrc": lyr["synced_lrc"] or "", "original_text": lyr["original_text"] or "",
-                             "language": lyr["language"] or ""})
+            self._json(200, payload)
 
     def _send_file(self, conn, row) -> None:
         digest = content_hash.ensure_hash(conn, row["file_id"])   # comprueba el archivo REAL (stat) antes de servirlo

@@ -43,7 +43,7 @@ el certificado vive en `<datos>/sync/server-cert.pem`.
 | `GET /v1/tracks/{uuid}/file` | sí | audio; admite `Range` (206/416); cabeceras `ETag` y `X-Sonoteca-Hash` |
 | `GET /v1/tracks/{uuid}/cover` | sí | JPEG/PNG (404 si no hay) |
 | `GET /v1/tracks/{uuid}/artist` | sí | JPEG/PNG: imagen del artista de ÁLBUM de la pista, con la regla del escritorio (su foto descargada o, si no, la portada de un álbum suyo; 404 si no hay) |
-| `GET /v1/tracks/{uuid}/lyrics` | sí | `{synced_lrc, original_text, language}` (404 si no hay) |
+| `GET /v1/tracks/{uuid}/lyrics` | sí | `{synced_lrc, original_text, language, synced, lines, translations, rev}` (404 si no hay letra o es instrumental). Ver «Letras» abajo |
 | `POST /v1/plays` | sí | `{events:[{id, track_uuid, played_at}]}` → `{accepted, duplicates, unknown:[id…], invalid:[id…]}` (ver «Estadísticas») |
 | `PUT /v1/playlists/{uuid}` | sí | `{name, updated_at, tracks:[uuid…]}` → `{applied, name, updated_at, missing:[uuid…]}` |
 | `DELETE /v1/playlists/{uuid}` | sí | `{deleted_at}` → `{deleted, already_gone}` |
@@ -64,7 +64,7 @@ el móvil no ofrece esa pista para descargar (aunque conozca la antigua).
 conserva en su catálogo (lo ya descargado no se pierde) pero no la ofrece para descargar (el servidor respondería 410) y NO cuenta en `pending_hash` (antes se quedaba «pendiente» para siempre). El manifiesto añade `missing_files` (cuántas pistas no están en el disco)
 y `video_tracks` (vídeos de la biblioteca: no se sincronizan, solo audio). Un servidor antiguo no manda ninguno: el móvil lo toma como disponible y sin cuentas.
 Cada pista: `uuid, hash, size, format, title, artist, album_artist, album, track_no, disc_no, year, duration, genre,
-has_cover, has_lyrics, plays`. `plays` = reproducciones totales de la pista en el escritorio (0 si ninguna; incluye las que ya subió el móvil). Cada lista: `uuid, name, updated_at, tracks` (uuid de pista, en orden).
+has_cover, has_lyrics, lyrics_rev, plays`. `lyrics_rev` = huella corta de la letra y sus traducciones (`null` si no hay letra; desde 1.0.29, campo opcional). `plays` = reproducciones totales de la pista en el escritorio (0 si ninguna; incluye las que ya subió el móvil). Cada lista: `uuid, name, updated_at, tracks` (uuid de pista, en orden).
 
 ### Descarga
 El móvil guarda en un archivo temporal, calcula el SHA-256 y lo compara con `hash` del manifiesto **y** con
@@ -90,3 +90,12 @@ escritorio no revive con una versión anterior del móvil; sí con una editada d
 Cifra el tráfico y autentica al servidor (huella fijada) y al móvil (token). No protege frente a alguien con acceso a la
 cuenta de usuario del Mac (la clave privada está en `<datos>/sync/server-key.pem`, permisos 0600). Pendiente: probar en red
 real y con el cortafuegos de macOS (la primera vez pedirá permitir conexiones entrantes de Python/Sonoteca).
+
+## Letras y traducciones (desde 1.0.29)
+`GET /v1/tracks/{uuid}/lyrics` mantiene los campos originales (`synced_lrc`, `original_text`, `language`) y añade lo que usa el móvil, para que **no tenga que volver a interpretar el LRC**:
+- `synced`: `true` si las líneas llevan tiempo.
+- `lines`: las líneas ya armadas, **exactamente como las arma el escritorio** (`core.lyrics.build_lines`): `[{"t": ms, "text": "…"}]`, con `t = -1` si la letra no está sincronizada. Se ignoran las etiquetas de metadatos del LRC, se admiten varias marcas por línea y las marcas por palabra se descartan.
+- `translations`: `[{"lang": "ES", "provider": "…", "lines": ["…", …]}]`, **alineadas línea por línea con `lines`** (mismo número de líneas). Una traducción desalineada se omite, como hace el escritorio. Puede venir vacía.
+- `rev`: huella corta (16 hex) de la letra y de TODAS sus traducciones. Es la misma que el manifiesto anuncia en `lyrics_rev`: el móvil vuelve a pedir la letra solo si su `rev` guardada no coincide (p. ej. se tradujo después de bajarla).
+
+Cambios compatibles hacia atrás (la API sigue en v1): un móvil anterior ignora los campos nuevos.
