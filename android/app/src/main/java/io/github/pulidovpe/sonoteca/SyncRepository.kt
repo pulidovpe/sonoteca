@@ -16,12 +16,19 @@ import io.github.pulidovpe.sonoteca.download.DownloadPlan
 import io.github.pulidovpe.sonoteca.download.DownloadProgress
 import io.github.pulidovpe.sonoteca.download.DownloadSummary
 import io.github.pulidovpe.sonoteca.download.SyncText
+import io.github.pulidovpe.sonoteca.lyrics.LyricsParser
+import io.github.pulidovpe.sonoteca.lyrics.LyricsPlan
+import io.github.pulidovpe.sonoteca.lyrics.LyricsResult
+import io.github.pulidovpe.sonoteca.lyrics.LyricsStore
+import io.github.pulidovpe.sonoteca.lyrics.LyricsWant
 import io.github.pulidovpe.sonoteca.download.TrackDownloader
 import io.github.pulidovpe.sonoteca.download.buildPlan
 import io.github.pulidovpe.sonoteca.net.Manifest
 import io.github.pulidovpe.sonoteca.net.PairingInfo
 import io.github.pulidovpe.sonoteca.net.PlayEvent
 import io.github.pulidovpe.sonoteca.net.SyncApi
+import io.github.pulidovpe.sonoteca.net.SyncHttpException
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,6 +37,9 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
     // Pistas cuyo archivo no está en el disco del escritorio (lo dice el manifiesto en cada sincronización). Se guardan aparte, en
     // preferencias, para no tocar el esquema de la base de datos.
     private val catalogPrefs = context.getSharedPreferences("catalog", Context.MODE_PRIVATE)
+
+    // Letras y traducciones de lo descargado (archivos en files/lyrics; sin Room).
+    private val lyricsStore = LyricsStore(context)
 
     private fun unavailableUuids(): Set<String> = catalogPrefs.getStringSet(KEY_UNAVAILABLE, emptySet()) ?: emptySet()
 
@@ -80,11 +90,50 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
             .putStringSet(KEY_UNAVAILABLE, manifest.tracks.filter { !it.available }.map { it.uuid }.toSet())
             .putStringSet(KEY_WAITING, manifest.tracks.filter { it.available && it.hash.isEmpty() }.map { it.uuid }.toSet())
             .apply()
-        summary(manifest) + when {
+        // las letras (y sus traducciones) de lo ya descargado: se bajan las nuevas o las que cambiaron en el escritorio
+        val downloaded = db.library().downloadedHashes().map { it.trackUuid }.toSet()
+        val wanted = manifest.tracks.filter { it.uuid in downloaded }.associate { it.uuid to LyricsWant(it.hasLyrics, it.lyricsRev) }
+        val lyrics = updateLyricsSafely(pairing, downloaded, wanted)
+        summary(manifest) + SyncText.lyricsLine(lyrics.saved, lyrics.failed) + when {
             uploaded == null -> " No se pudieron subir las reproducciones: se reintentará."
             uploaded > 0 -> " ${SyncText.playsUploaded(uploaded)}"
             else -> ""
         }
+    }
+
+    /** Pone al día las letras guardadas; nunca hace fallar la sincronización ni la descarga (se reintenta la próxima vez). */
+    private fun updateLyricsSafely(pairing: Pairing, downloaded: Set<String>, wanted: Map<String, LyricsWant>): LyricsResult =
+        try {
+            updateLyrics(pairing, downloaded, wanted)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LyricsResult(failed = 1)
+        }
+
+    private fun updateLyrics(pairing: Pairing, downloaded: Set<String>, wanted: Map<String, LyricsWant>): LyricsResult {
+        val stored = lyricsStore.revs()
+        LyricsPlan.toDelete(downloaded, wanted, stored).forEach { lyricsStore.delete(it) }
+        val pending = LyricsPlan.toFetch(wanted, stored)
+        if (pending.isEmpty()) return LyricsResult()
+        val api = SyncApi(pairing.host, pairing.port, pairing.fingerprint, pairing.token)
+        var saved = 0
+        var failed = 0
+        for ((position, uuid) in pending.withIndex()) {
+            try {
+                val json = api.lyrics(uuid) ?: continue   // 404: la letra ya no existe en el escritorio
+                val lyrics = LyricsParser.parse(json)
+                if (lyrics != null && lyricsStore.save(uuid, lyrics.rev, json)) saved++ else failed++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SyncHttpException) {
+                failed++
+            } catch (e: IOException) {
+                failed += pending.size - position   // sin conexión: no insistir con el resto
+                break
+            }
+        }
+        return LyricsResult(saved, failed)
     }
 
     /**
@@ -149,8 +198,16 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
         deleted to failed
     }
 
-    suspend fun download(pairing: Pairing, plan: DownloadPlan, onProgress: (DownloadProgress) -> Unit): DownloadSummary =
-        TrackDownloader(context, db).run(pairing, plan, onProgress)
+    suspend fun download(pairing: Pairing, plan: DownloadPlan, onProgress: (DownloadProgress) -> Unit): DownloadSummary {
+        val summary = TrackDownloader(context, db).run(pairing, plan, onProgress)
+        // las letras de lo recién descargado (si falla no importa: se reintenta al sincronizar)
+        withContext(Dispatchers.IO) {
+            val downloaded = db.library().downloadedHashes().map { it.trackUuid }.toSet()
+            val wanted = db.library().downloadedWithLyrics().associateWith { LyricsWant(hasLyrics = true, rev = null) }
+            updateLyricsSafely(pairing, downloaded, wanted)
+        }
+        return summary
+    }
 
     @Suppress("DEPRECATION")   // el almacenamiento principal; no hay una API más simple para el espacio libre
     private fun freeBytes(): Long = StatFs(Environment.getExternalStorageDirectory().path).availableBytes

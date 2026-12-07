@@ -13,7 +13,13 @@ datos pueden cambiar entre versiones; la base se migra sola con `PRAGMA user_ver
 - Cambios compatibles (la API sigue en v1; un móvil anterior ignora los campos nuevos). `docs/SYNC.md` actualizado.
 - Código nuevo: `sync/lyrics_payload.py`. Pruebas nuevas: `tests/test_sync_lyrics.py` (9).
 - Verificado aquí con **pytest real**: 106 pruebas en verde (las de sincronización —servidor, manifiesto, portadas, mezcla, reproducciones, esquema— y las de letras del escritorio), y `ruff` limpio. El móvil, **sin tocar** en esta entrega.
-- Pendiente de la 1.0.29: parte 2 (el móvil baja y guarda letras y traducciones) y parte 3 (la pestaña «Letras» del reproductor, con la línea que suena resaltada y las traducciones).
+- **Parte 2: el móvil baja y guarda las letras y sus traducciones** (todavía no se ven: la pestaña «Letras» es la parte 3).
+  - Al **sincronizar**, para lo ya descargado, el móvil compara la `lyrics_rev` del manifiesto con la que tiene guardada y baja la letra solo si es nueva o cambió (p. ej. se tradujo después de bajarla); borra las letras de lo que ya no está descargado o cuya letra quitó el escritorio. Al **descargar** pistas, baja también sus letras. Un fallo de red al bajar letras **no hace fallar** ni la sincronización ni la descarga (se reintenta la próxima vez; con una caída de conexión no insiste con el resto).
+  - Se guardan en `files/lyrics/<uuid>.<revisión>.json` (el JSON del servidor; la revisión va en el nombre para saber qué hay sin leer los archivos). **No usa Room: sin migración.** Solo se añade una consulta al DAO (`downloadedWithLyrics`).
+  - El resumen de «Última sincronización» dice cuántas letras se guardaron («Se guardaron las letras de 12 pistas.») o de cuántas no se pudo bajar.
+  - Código nuevo: `lyrics/LyricsPlan.kt` (qué bajar y qué borrar, puro), `LyricsFiles.kt` (nombres de archivo seguros), `LyricsModel.kt` (modelo y lector del JSON, sin interpretar LRC), `LyricsStore.kt` (archivos). `ManifestTrack.lyricsRev`, `SyncApi.lyrics()`.
+  - Verificado aquí: sintaxis de todo `main/java` con el compilador real de Kotlin, `tools/check_imports.py` (0 problemas), `ruff` limpio y **64 comprobaciones ejecutadas con el compilador real** de las pruebas puras (`LyricsPlanTest`, `LyricsFilesTest` y `SyncTextTest`). **No ejecutadas aquí** (necesitan `org.json` de Gradle; las ejecuta la CI): `LyricsParserTest` y `ManifestLyricsRevTest`, cuyos JSON salen del servidor real. **SIN compilar ni probar Gradle/Room/Compose.**
+- Pendiente de la 1.0.29: parte 3 (la pestaña «Letras» del reproductor: la línea que suena resaltada, desplazamiento automático y las traducciones).
 - Datos de Pablo: 216 pistas con letra (205 sincronizadas) en la base de pruebas y 260 (247) en la real.
 
 ## [1.0.28] - 2026-12-05

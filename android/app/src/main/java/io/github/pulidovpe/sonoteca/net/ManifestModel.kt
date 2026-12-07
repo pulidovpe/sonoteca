@@ -21,6 +21,8 @@ data class ManifestTrack(
     val hasLyrics: Boolean,
     /** false = su archivo ya no está en el disco del escritorio (borrado, movido o disco desconectado): no se puede descargar. */
     val available: Boolean = true,
+    /** Huella corta de la letra y sus traducciones (`null`: sin letra, o un servidor anterior a 1.0.29 que no la manda). */
+    val lyricsRev: String? = null,
 )
 
 data class ManifestPlaylist(val uuid: String, val name: String, val updatedAt: String, val tracks: List<String>)
@@ -69,6 +71,7 @@ fun parseManifest(json: String): Manifest {
                 hasCover = !t.isNull("has_cover") && t.getBoolean("has_cover"),
                 hasLyrics = !t.isNull("has_lyrics") && t.getBoolean("has_lyrics"),
                 available = t.isNull("available") || t.getBoolean("available"),   // un servidor antiguo no lo manda: disponible
+                lyricsRev = if (t.isNull("lyrics_rev")) null else t.getString("lyrics_rev"),
             )
         }
     }

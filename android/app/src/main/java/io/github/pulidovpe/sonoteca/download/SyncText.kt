@@ -86,6 +86,12 @@ object SyncText {
     fun confirmDelete(count: Int, label: String): String =
         "${pick(count, "Se borrará 1 pista", "Se borrarán $count pistas")} de «$label» de Música/Sonoteca. Tu escritorio y tu catálogo no se tocan."
 
+    /** Frase sobre las letras bajadas al sincronizar; vacía si no hubo novedades. */
+    fun lyricsLine(saved: Int, failed: Int): String = buildString {
+        if (saved > 0) append(" ${pick(saved, "Se guardó la letra de 1 pista.", "Se guardaron las letras de $saved pistas.")}")
+        if (failed > 0) append(" No se pudo bajar la letra de ${count(failed, "pista", "pistas")}: se reintentará al sincronizar.")
+    }
+
     /** Reproducciones subidas al escritorio al sincronizar. */
     fun playsUploaded(n: Int): String = pick(n, "Subida 1 reproducción al escritorio.", "Subidas $n reproducciones al escritorio.")
 

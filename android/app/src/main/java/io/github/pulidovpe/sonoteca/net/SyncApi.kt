@@ -74,6 +74,14 @@ class SyncApi(
 
     fun manifest(): Manifest = parseManifest(request("GET", "/v1/manifest", null))
 
+    /** La letra de la pista tal como la manda el servidor (JSON, docs/SYNC.md); `null` si no tiene letra (404). */
+    fun lyrics(trackUuid: String): String? =
+        try {
+            request("GET", "/v1/tracks/$trackUuid/lyrics", null)
+        } catch (e: SyncHttpException) {
+            if (e.status == 404) null else throw e
+        }
+
     /** Abre el audio de una pista (desde `offset` si > 0). Quien la use debe cerrar el `RemoteFile`. */
     fun openFile(uuid: String, offset: Long): RemoteFile {
         val connection = open("GET", "/v1/tracks/$uuid/file")

@@ -97,6 +97,10 @@ abstract class LibraryDao {
     @Query("SELECT * FROM downloads WHERE trackUuid = :uuid")
     abstract suspend fun downloadFor(uuid: String): DownloadEntity?
 
+    /** UUID de las pistas descargadas que tienen letra en el escritorio. */
+    @Query("SELECT t.uuid FROM tracks t JOIN downloads d ON d.trackUuid = t.uuid WHERE t.hasLyrics = 1")
+    abstract suspend fun downloadedWithLyrics(): List<String>
+
     @Upsert
     abstract suspend fun upsertDownload(download: DownloadEntity)
 
