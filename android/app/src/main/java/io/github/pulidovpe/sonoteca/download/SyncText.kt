@@ -92,6 +92,9 @@ object SyncText {
         if (failed > 0) append(" No se pudo bajar la letra de ${count(failed, "pista", "pistas")}: se reintentará al sincronizar.")
     }
 
+    /** Cuántas letras hay guardadas en el teléfono tras sincronizar; vacía si ninguna. */
+    fun lyricsStored(n: Int): String = if (n > 0) " Letras en el teléfono: $n." else ""
+
     /** Reproducciones subidas al escritorio al sincronizar. */
     fun playsUploaded(n: Int): String = pick(n, "Subida 1 reproducción al escritorio.", "Subidas $n reproducciones al escritorio.")
 

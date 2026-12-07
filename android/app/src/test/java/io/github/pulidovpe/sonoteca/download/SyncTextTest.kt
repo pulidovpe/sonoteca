@@ -79,6 +79,13 @@ class SyncTextTest {
     }
 
     @Test
+    fun theStoredLyricsCountIsOnlyShownWhenThereAreSome() {
+        assertEquals("", SyncText.lyricsStored(0))
+        assertEquals(" Letras en el teléfono: 1.", SyncText.lyricsStored(1))
+        assertEquals(" Letras en el teléfono: 204.", SyncText.lyricsStored(204))
+    }
+
+    @Test
     fun playsMessagesAgreeInNumber() {
         assertEquals("Subida 1 reproducción al escritorio.", SyncText.playsUploaded(1))
         assertEquals("Subidas 15 reproducciones al escritorio.", SyncText.playsUploaded(15))

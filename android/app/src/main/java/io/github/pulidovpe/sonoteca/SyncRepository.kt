@@ -94,7 +94,12 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
         val downloaded = db.library().downloadedHashes().map { it.trackUuid }.toSet()
         val wanted = manifest.tracks.filter { it.uuid in downloaded }.associate { it.uuid to LyricsWant(it.hasLyrics, it.lyricsRev) }
         val lyrics = updateLyricsSafely(pairing, downloaded, wanted)
-        summary(manifest) + SyncText.lyricsLine(lyrics.saved, lyrics.failed) + when {
+        val lyricsOnPhone = try {
+            lyricsStore.revs().size
+        } catch (e: Exception) {
+            0
+        }
+        summary(manifest) + SyncText.lyricsLine(lyrics.saved, lyrics.failed) + SyncText.lyricsStored(lyricsOnPhone) + when {
             uploaded == null -> " No se pudieron subir las reproducciones: se reintentará."
             uploaded > 0 -> " ${SyncText.playsUploaded(uploaded)}"
             else -> ""
@@ -201,12 +206,12 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
     suspend fun download(pairing: Pairing, plan: DownloadPlan, onProgress: (DownloadProgress) -> Unit): DownloadSummary {
         val summary = TrackDownloader(context, db).run(pairing, plan, onProgress)
         // las letras de lo recién descargado (si falla no importa: se reintenta al sincronizar)
-        withContext(Dispatchers.IO) {
+        val lyrics = withContext(Dispatchers.IO) {
             val downloaded = db.library().downloadedHashes().map { it.trackUuid }.toSet()
             val wanted = db.library().downloadedWithLyrics().associateWith { LyricsWant(hasLyrics = true, rev = null) }
             updateLyricsSafely(pairing, downloaded, wanted)
         }
-        return summary
+        return summary.copy(lyricsSaved = lyrics.saved, lyricsFailed = lyrics.failed)
     }
 
     @Suppress("DEPRECATION")   // el almacenamiento principal; no hay una API más simple para el espacio libre

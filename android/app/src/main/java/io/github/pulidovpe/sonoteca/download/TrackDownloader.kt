@@ -26,8 +26,16 @@ data class DownloadProgress(
     val fraction: Float get() = if (bytesTotal <= 0L) 0f else (bytesDone.toFloat() / bytesTotal.toFloat()).coerceIn(0f, 1f)
 }
 
-data class DownloadSummary(val ok: Int, val failed: Int, val bytes: Long, val firstError: String?) {
-    fun text(): String = SyncText.downloaded(ok, formatBytes(bytes), failed, firstError)
+/** `lyricsSaved` y `lyricsFailed`: las letras (y traducciones) bajadas junto con las pistas; las rellena `SyncRepository.download`. */
+data class DownloadSummary(
+    val ok: Int,
+    val failed: Int,
+    val bytes: Long,
+    val firstError: String?,
+    val lyricsSaved: Int = 0,
+    val lyricsFailed: Int = 0,
+) {
+    fun text(): String = SyncText.downloaded(ok, formatBytes(bytes), failed, firstError) + SyncText.lyricsLine(lyricsSaved, lyricsFailed)
 }
 
 /**
