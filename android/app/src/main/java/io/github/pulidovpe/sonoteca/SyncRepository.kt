@@ -16,6 +16,7 @@ import io.github.pulidovpe.sonoteca.download.DownloadPlan
 import io.github.pulidovpe.sonoteca.download.DownloadProgress
 import io.github.pulidovpe.sonoteca.download.DownloadSummary
 import io.github.pulidovpe.sonoteca.download.SyncText
+import io.github.pulidovpe.sonoteca.lyrics.Lyrics
 import io.github.pulidovpe.sonoteca.lyrics.LyricsParser
 import io.github.pulidovpe.sonoteca.lyrics.LyricsPlan
 import io.github.pulidovpe.sonoteca.lyrics.LyricsResult
@@ -103,6 +104,17 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
             uploaded == null -> " No se pudieron subir las reproducciones: se reintentará."
             uploaded > 0 -> " ${SyncText.playsUploaded(uploaded)}"
             else -> ""
+        }
+    }
+
+    /** La letra guardada de una pista (leída fuera del hilo principal); `null` si no hay o no se puede leer. */
+    suspend fun lyricsFor(uuid: String): Lyrics? = withContext(Dispatchers.IO) {
+        try {
+            lyricsStore.read(uuid)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
         }
     }
 

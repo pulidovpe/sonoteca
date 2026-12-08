@@ -335,6 +335,7 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
                 dest = Dest.Downloaded
                 downloadedSub = QUEUE_TAB
             },
+            loadLyrics = viewModel::lyricsFor,
         )
     }
     plan?.let { chosen ->
@@ -473,16 +474,16 @@ private fun ViewModeIcons(grid: Boolean, onGrid: (Boolean) -> Unit) {
 /** Pestañas de igual ancho y con poco relleno (la seleccionada, rellena). */
 @Composable
 private fun SubTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        val tabPadding = PaddingValues(horizontal = 4.dp)
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        val tabPadding = PaddingValues(horizontal = 2.dp)
         titles.forEachIndexed { index, title ->
             if (selected == index) {
                 Button(onClick = { onSelect(index) }, modifier = Modifier.weight(1f), contentPadding = tabPadding) {
-                    Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(title, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
             } else {
                 TextButton(onClick = { onSelect(index) }, modifier = Modifier.weight(1f), contentPadding = tabPadding) {
-                    Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(title, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
             }
         }

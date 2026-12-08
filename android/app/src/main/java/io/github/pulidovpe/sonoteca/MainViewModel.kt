@@ -8,6 +8,7 @@ import io.github.pulidovpe.sonoteca.db.AppDatabase
 import io.github.pulidovpe.sonoteca.download.DownloadPlan
 import io.github.pulidovpe.sonoteca.download.DownloadProgress
 import io.github.pulidovpe.sonoteca.download.SyncText
+import io.github.pulidovpe.sonoteca.lyrics.Lyrics
 import io.github.pulidovpe.sonoteca.net.SyncHttpException
 import io.github.pulidovpe.sonoteca.cover.CoverLoader
 import io.github.pulidovpe.sonoteca.db.CoverSample
@@ -98,6 +99,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val list = playable.value
         if (index in list.indices) player.play(list, index)
     }
+
+    /** La letra (con sus traducciones) guardada de una pista descargada, o `null` si no tiene. */
+    suspend fun lyricsFor(uuid: String): Lyrics? = repository.lyricsFor(uuid)
 
     /** Toca `tracks` (p. ej. las canciones de un artista o álbum) empezando por la pista `index`. */
     fun playTracks(tracks: List<PlayableTrack>, index: Int) {
