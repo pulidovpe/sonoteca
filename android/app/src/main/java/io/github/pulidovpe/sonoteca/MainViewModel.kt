@@ -1,16 +1,21 @@
 package io.github.pulidovpe.sonoteca
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.pulidovpe.sonoteca.db.AppDatabase
 import io.github.pulidovpe.sonoteca.download.DownloadPlan
 import io.github.pulidovpe.sonoteca.download.DownloadProgress
+import io.github.pulidovpe.sonoteca.download.SyncText
 import io.github.pulidovpe.sonoteca.net.SyncHttpException
 import io.github.pulidovpe.sonoteca.cover.CoverLoader
+import io.github.pulidovpe.sonoteca.db.CoverSample
+import io.github.pulidovpe.sonoteca.db.PlayableTrack
 import io.github.pulidovpe.sonoteca.playback.PlayerController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -28,9 +33,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Miniaturas de portadas de álbumes y artistas (se piden al escritorio al verse y se guardan en el teléfono). */
     val covers = CoverLoader(app, store)
 
+    private val uiPrefs = app.getSharedPreferences("ui", Context.MODE_PRIVATE)
+
+    /** Lista (false) o cuadrícula (true) en Biblioteca y Descargado; se recuerda entre sesiones. */
+    val gridView = MutableStateFlow(uiPrefs.getBoolean(KEY_GRID, false))
+
+    fun setGridView(on: Boolean) {
+        gridView.value = on
+        uiPrefs.edit().putBoolean(KEY_GRID, on).apply()
+    }
+
+    /** Álbumes de una lista para su collage de portadas. */
+    suspend fun playlistCovers(uuid: String): List<CoverSample> = repository.playlistCoverSamples(uuid)
+
     val pairing = MutableStateFlow(store.load())
     val busy = MutableStateFlow(false)
     val message = MutableStateFlow<String?>(null)
+
+    /** Resumen de la última sincronización (huellas pendientes, archivos ausentes, vídeos…): se ve solo en la pestaña Escritorio. */
+    val syncReport = MutableStateFlow<String?>(null)
 
     /** Selección pendiente de confirmar (resumen antes de descargar) y progreso de la descarga en curso. */
     val plan = MutableStateFlow<DownloadPlan?>(null)
@@ -78,6 +99,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (index in list.indices) player.play(list, index)
     }
 
+    /** Toca `tracks` (p. ej. las canciones de un artista o álbum) empezando por la pista `index`. */
+    fun playTracks(tracks: List<PlayableTrack>, index: Int) {
+        if (index in tracks.indices) player.play(tracks, index)
+    }
+
     /** Toca lo ya descargado de la selección del diálogo (artista, álbum o lista). */
     fun playSelection() {
         val selection = planSelection ?: return
@@ -94,11 +120,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var fadeJob: Job? = null
+
+    /** Aviso breve: se oculta solo a los 4 s (los errores y los resúmenes largos se quedan hasta «Cerrar»). */
+    private fun notifyBriefly(text: String) {
+        fadeJob?.cancel()
+        message.value = text
+        fadeJob = viewModelScope.launch {
+            delay(BRIEF_MESSAGE_MS)
+            if (message.value == text) message.value = null
+        }
+    }
+
     /** Desde la pestaña «Descargado»: una pista a continuación de la que suena, o al final de la cola. */
     fun queueTrack(index: Int, next: Boolean) {
         val track = playable.value.getOrNull(index) ?: return
         if (next) player.playNext(listOf(track)) else player.addToEnd(listOf(track))
-        message.value = if (next) "«${track.title}» sonará a continuación." else "«${track.title}» se agregó al final de la cola."
+        notifyBriefly(if (next) "«${track.title}» sonará a continuación." else "«${track.title}» se agregó al final de la cola.")
     }
 
     /** Lo ya descargado de la selección del diálogo, a continuación o al final de la cola. */
@@ -109,10 +147,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val tracks = repository.playableOf(selection)
                 if (tracks.isEmpty()) {
-                    message.value = "No hay pistas descargadas de «${selection.label}»."
+                    notifyBriefly("No hay pistas descargadas de «${selection.label}».")
                 } else {
                     if (next) player.playNext(tracks) else player.addToEnd(tracks)
-                    message.value = "${tracks.size} pistas de «${selection.label}» " + if (next) "sonarán a continuación." else "se agregaron al final de la cola."
+                    notifyBriefly(SyncText.queued(tracks.size, selection.label, next))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -132,7 +170,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val head = "Emparejado con ${paired.host}:${paired.port}."
         // El catálogo guardado puede ser de otro escritorio (otros UUID): se renueva al emparejar para que las descargas no den «pista desconocida».
         try {
-            "$head ${repository.sync(paired)}"
+            syncReport.value = repository.sync(paired)
+            notifyBriefly(head)
+            null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -142,7 +182,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun sync() {
         val current = pairing.value ?: return
-        launchBusy { repository.sync(current) }
+        launchBusy {
+            syncReport.value = repository.sync(current)
+            notifyBriefly("Catálogo sincronizado.")
+            null
+        }
     }
 
     fun choose(selection: Selection) {
@@ -184,7 +228,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             busy.value = true
             try {
                 val (deleted, failed) = repository.deleteDownloads(ask.selection)
-                message.value = "Borradas $deleted pistas del teléfono." + if (failed > 0) " No se pudieron borrar $failed." else ""
+                message.value = SyncText.deleted(deleted, failed)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -223,6 +267,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun unpair() {
         repository.unpair()
         pairing.value = null
+        syncReport.value = null
         message.value = "Emparejamiento olvidado. Se conservan el catálogo y lo descargado; el catálogo se renueva al emparejar de nuevo."
     }
 
@@ -230,11 +275,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         message.value = null
     }
 
-    private fun launchBusy(block: suspend () -> String) {
+    /** Ejecuta `block` marcando «ocupado». Lo que devuelve es el aviso que se queda hasta «Cerrar» (errores…); `null` = ya avisó el propio bloque. */
+    private fun launchBusy(block: suspend () -> String?) {
         if (busy.value) return
         viewModelScope.launch {
             busy.value = true
-            message.value = try {
+            val text = try {
                 block()
             } catch (e: CancellationException) {
                 throw e
@@ -243,6 +289,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 busy.value = false
             }
+            if (text != null) message.value = text
         }
     }
 
@@ -265,3 +312,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         else -> "Error inesperado: ${e.javaClass.simpleName}: ${e.message}"
     }
 }
+
+private const val KEY_GRID = "grid"
+
+/** Cuánto dura un aviso breve (p. ej. «sonará a continuación») antes de ocultarse solo. */
+private const val BRIEF_MESSAGE_MS = 4_000L

@@ -39,10 +39,19 @@ data class PlayerUi(
     val queue: List<QueueItem> = emptyList(),
     val currentIndex: Int = -1,
     val error: String? = null,
-)
+) {
+    /** La pista que suena (o `null` si la cola está vacía). */
+    val current: QueueItem? get() = queue.getOrNull(currentIndex)
+}
 
-/** Una pista de la cola de reproducción (id = UUID de la pista). */
-data class QueueItem(val uuid: String, val title: String, val artist: String)
+/** Una pista de la cola de reproducción (id = UUID de la pista). `album` y `albumArtist` sirven para pedir su portada. */
+data class QueueItem(
+    val uuid: String,
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val albumArtist: String = "",
+)
 
 /**
  * Habla con [PlaybackService] mediante un MediaController. Todo se llama desde el hilo principal.
@@ -152,6 +161,25 @@ class PlayerController(private val context: Context) {
         if (index in 0 until connected.mediaItemCount && index != connected.currentMediaItemIndex) connected.removeMediaItem(index)
     }
 
+    /** Mueve una pista de la cola de `from` a `to` (índices de la cola; lo que suena no se interrumpe). */
+    fun moveItem(from: Int, to: Int) {
+        val connected = controller ?: return
+        val count = connected.mediaItemCount
+        if (from in 0 until count && to in 0 until count && from != to) connected.moveMediaItem(from, to)
+    }
+
+    /** «Reproducir a continuación» desde la cola: la pista pasa a sonar justo después de la actual. */
+    fun playAfterCurrent(index: Int) {
+        val connected = controller ?: return
+        QueueMoves.playNextTarget(index, connected.currentMediaItemIndex, connected.mediaItemCount)?.let { connected.moveMediaItem(index, it) }
+    }
+
+    /** «Mover al final» desde la cola. */
+    fun moveToEnd(index: Int) {
+        val connected = controller ?: return
+        QueueMoves.endTarget(index, connected.mediaItemCount)?.let { connected.moveMediaItem(index, it) }
+    }
+
     /** «Vaciar»: quita todo MENOS la pista que suena (como en el escritorio). */
     fun clearQueue() {
         val connected = controller ?: return
@@ -225,6 +253,7 @@ class PlayerController(private val context: Context) {
                     .setTitle(track.title)
                     .setArtist(track.artist.ifEmpty { track.albumArtist })
                     .setAlbumTitle(track.album)
+                    .setAlbumArtist(track.albumArtist)
                     .build(),
             )
             .build()
@@ -244,7 +273,13 @@ class PlayerController(private val context: Context) {
                 repeatMode = player.repeatMode,
                 queue = (0 until player.mediaItemCount).map { index ->
                     val item = player.getMediaItemAt(index)
-                    QueueItem(item.mediaId, item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString().orEmpty())
+                    QueueItem(
+                        uuid = item.mediaId,
+                        title = item.mediaMetadata.title?.toString().orEmpty(),
+                        artist = item.mediaMetadata.artist?.toString().orEmpty(),
+                        album = item.mediaMetadata.albumTitle?.toString().orEmpty(),
+                        albumArtist = item.mediaMetadata.albumArtist?.toString().orEmpty(),
+                    )
                 },
                 currentIndex = if (player.mediaItemCount > 0) player.currentMediaItemIndex else -1,
             )

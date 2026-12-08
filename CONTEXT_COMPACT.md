@@ -1,4 +1,4 @@
-# Sonoteca — CONTEXTO COMPACTO (v1.0.21)
+# Sonoteca — CONTEXTO COMPACTO (v1.0.28)
 
 > Pégalo al inicio de un chat nuevo del **agente principal** (app, sincronización, Android). Va **junto con el árbol del repo**: lo más seguro es
 > `git archive --format=zip -o ~/Desktop/sonoteca-arbol.zip HEAD` desde la rama de trabajo, ya fusionada con `origin/main` (el zip de mis entregas
@@ -29,7 +29,7 @@
   (`java Archivo.java`) contra el servidor Python. Usa rutas absolutas y `bash -c` (el shell por defecto es `sh`: sin `<( )`).
 
 ## Estado (2026-11-17)
-- **App de escritorio** (Python 3.12 + PySide6/QML, SQLite **esquema v10**): ver «Qué es / Mapa / UI / Trampas» abajo. Versión actual **1.0.21**. `feature/android` ya se fusionó en `main` (PR #5).
+- **App de escritorio** (Python 3.12 + PySide6/QML, SQLite **esquema v10**): ver «Qué es / Mapa / UI / Trampas» abajo. Versión actual **1.0.28** (en curso en `feature/android-3`). `main` trae hasta la 1.0.27 (PR #18, 2026-12-05). `feature/android` y `feature/android-2` ya están fusionadas u obsoletas (la primera tiene otro historial): no usarlas.
 - **Sincronización con Android** (HECHA y verificada por USB con tu biblioteca): servidor HTTPS en `src/sonoteca/sync/` (`manifest, merge, pairing, tls, server, usb`), comandos `sonoteca sync-serve [--solo-usb]
   [--sin-adb]` y `sync-devices`. Protocolo en `docs/SYNC.md`. Decisiones: identidad estable `tracks.uuid` + `files.content_hash` (SHA-256 con caché); **HTTPS autofirmado con la huella fijada** al
   emparejar (código de 6 dígitos de un solo uso → token); listas con `uuid`/`updated_at` y «última modificación gana» + `deleted_playlists`; manifiesto con `pending_hash` (si > 0, **no se borra nada local**);
@@ -49,7 +49,7 @@
   (sin verificar), pruebas de instrumentación (no hacen falta y fallan en Xiaomi).
 
 ## Entorno de Pablo (comandos que funcionan)
-- Mac M4 Pro, zsh. Repo: `/Users/pulidovpe/workspace/mis-proyectos/sonoteca` (rama de trabajo `feature/android`). El comando `sonoteca` de su venv apunta a la carpeta VIEJA `musicapp/src` (1.0.0): usar
+- Mac M4 Pro, zsh. Repo: `/Users/pulidovpe/workspace/mis-proyectos/sonoteca` (rama de trabajo `feature/android-3`, creada desde `main` el 2026-12-05). El comando `sonoteca` de su venv apunta a la carpeta VIEJA `musicapp/src` (1.0.0): usar
   `PYTHONPATH=src /Users/pulidovpe/workspace/mis-proyectos/musicapp/venv/bin/python -m sonoteca …` (a ese venv hubo que instalarle `cryptography`) o `VENV_DIR=venv ./packaging/dev_setup.sh`.
 - Servidor: `export SONOTECA_DATA_DIR="$HOME/sonoteca-dev"` y `… -m sonoteca sync-serve --solo-usb` (la cabecera imprime la carpeta de datos: **comprobarla** en cada terminal nueva; sin el `export` usa la biblioteca real). GUI de prueba:
   igual con `… -m sonoteca gui`. Si el certificado cambia (otra carpeta de datos) el móvil rechaza: «Olvidar» y emparejar de nuevo.
@@ -60,8 +60,14 @@
 - Biblioteca: ~9 GB de música (1609 pistas, 11 listas); el POCO tiene 256 GB y ~90 GB libres.
 - Pablo no responde siempre a todas las preguntas de un mensaje: confirmar lo crítico una a una. Pega marcadores como `<TU_BASE_V10>` literalmente si no se le avisa: dar comandos sin marcadores.
 
-## Peticiones de Pablo (2026-11-20, por hacer en este orden)
-1. **Firma de la APK de release + versionName/versionCode desde `src/sonoteca/__init__.py`** (ahora 1.0.22: Pablo adelantó las portadas; lo espera el agente 2; ver su archivo).
+## Peticiones de Pablo (actualizado 2026-11-22; por hacer en este orden)
+0. ✅(sin verificar, 1.0.22) **Bug del catálogo del móvil**: artistas que ya no existían/nombre viejo y álbumes añadidos que faltaban; causa: el manifiesto solo traía pistas con huella y el móvil no borraba con pendientes → ahora el manifiesto es completo (`complete: true`, `hash: null`) y el móvil borra y conserva huellas conocidas.
+0f. ✅(sin compilar ni probar, 1.0.27) **Reproductor ampliado + mini delgado** (opción A de Pablo): `ui/PlayerViews.kt` (`MiniPlayerBar`, `NowPlayingSheet`, `PlayerCover`), portadas en la cola, `CoverKeys.forTrack`. «Letras» desactivado hasta que existan. Cola = sub-pestaña de Descargado (arrastrar, ⋮, ir a artista/álbum). **Antes de entregar Kotlin: `python3 tools/check_imports.py`** (tipos del proyecto sin importar; `ktcheck.py` no está en el repo).
+0e. ✅(verificada por Pablo por USB, 2026-12-04; antes sin verificar, 1.0.26) **«El archivo cambió en el escritorio» / «calcula la huella de 4» eterno**: el manifiesto y `stale_file_ids` comparaban con `files.size/mtime_ns` de la base en vez del archivo REAL; ahora se compara con el disco; el móvil no ofrece pistas «esperando huella» aunque conozca la antigua.
+0d. ✅(sin verificar, 1.0.25) **Bug «lista de 50 → 48 → solo baja 44»**: vídeos (no se sincronizan) y pistas cuyo archivo no está en el disco del escritorio (410 y «pendiente» eterno) → el manifiesto trae `available`, `missing_files`, `video_tracks`; el móvil no las ofrece y lo explica. Diagnóstico de solo lectura: `tools/diagnostico_sync.py`. **`ruff` se puede instalar aquí (`pip install ruff --break-system-packages`): pasarlo SIEMPRE sobre el Python que toque.**
+0c. ✅(sin verificar, 1.0.24) **Descargado organizado** por Pistas / Artistas / Álbumes / Listas (solo lo descargado; Pablo, 2026-11-24).
+0b. **Antes de la firma** (Pablo, 2026-11-22): (a) ✅(sin verificar, 1.0.23) miniaturas de portadas también en **Descargado** (con **cuadrícula**) y en las **listas de reproducción** (collage como el escritorio), cuadrícula recordada, **color si está completo / gris si falta descargar** (a medias = gris); (b) ✅(sin compilar ni probar, 1.0.27) **reproductor ampliado** con un espacio arriba para la portada y para las letras (cuando existan) y **mini reproductor minimizable** (más delgado, en pausa o al ver letras/detalles); (c) letras de las canciones descargadas. Luego la firma.
+1. **Firma de la APK de release + versionName/versionCode desde `src/sonoteca/__init__.py`** (DESPUÉS de 0b: Pablo adelantó las portadas; lo espera el agente 2; ver su archivo).
 2. ✅(sin verificar, 1.0.21) **Miniaturas de portadas de álbumes y artistas** en lista y en cuadrícula (cuadrícula de 3 columnas con el nombre DEBAJO, decidido por Pablo; ruta nueva `/v1/tracks/{uuid}/artist`; placeholder = color plano de las cajitas del escritorio). El primer push de 1.0.21 NO compiló: `CoverThumb.kt` usaba `.dp` sin importar `androidx.compose.ui.unit.dp` (corregido).
 3. **Letras** de las canciones descargadas (existen en el servidor: `/lyrics`; LRC sincronizado en el escritorio).
 4. Después: reproductor a pantalla completa y «Inicio» con lo más escuchado.

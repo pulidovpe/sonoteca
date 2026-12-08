@@ -59,6 +59,9 @@ data class DownloadEntity(
 
 data class DownloadedHash(val trackUuid: String, val hash: String)
 
+/** Huella y tamaño que el catálogo ya conoce de una pista (se conservan si el escritorio aún no tiene la nueva). */
+data class TrackHashRow(val uuid: String, val hash: String, val size: Long)
+
 /** Una pista descargada y lista para reproducir (resultado de consultas; no es una tabla). `uri` es la entrada de MediaStore. */
 data class PlayableTrack(
     val uuid: String,
@@ -77,5 +80,8 @@ data class ArtistRow(val name: String, val tracks: Int, val downloaded: Int, val
 
 /** `sampleUuid`: UUID de una pista del álbum (el escritorio resuelve su portada a partir de ella). */
 data class AlbumRow(val artist: String, val album: String, val tracks: Int, val downloaded: Int, val sampleUuid: String)
+
+/** Un álbum de una lista (para su collage de portadas): `sampleUuid` es una pista de ese álbum. */
+data class CoverSample(val artist: String, val album: String, val sampleUuid: String)
 
 data class PlaylistRow(val uuid: String, val name: String, val tracks: Int, val downloaded: Int)
