@@ -75,9 +75,10 @@ Item {
                         albumIds: (playlists.revision, Theme.dataRevision, playlists.coverAlbums(modelData.id))
                     }
                     Column {
+                        id: cardColumn
                         anchors { left: cardCover.right; leftMargin: 12; right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
                         spacing: 4
-                        Text { width: parent.width; text: modelData.name; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                        Text { id: cardName; width: parent.width; text: modelData.name; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; elide: Text.ElideRight }
                         Text {
                             width: parent.width
                             color: Theme.textDim
@@ -87,6 +88,23 @@ Item {
                         }
                     }
                     MouseArea { id: listMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.playlistClicked(modelData.id) }
+                    // Nombre completo al pasar el ratón (la tarjeta lo recorta con «…»); no tapa los clics
+                    MouseArea {
+                        id: nameHover
+                        x: cardColumn.x
+                        y: cardColumn.y + cardName.y
+                        width: cardColumn.width
+                        height: cardName.height
+                        hoverEnabled: true
+                        acceptedButtons: Qt.NoButton
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    AppToolTip {
+                        visible: nameHover.containsMouse && modelData.name !== ""
+                        x: nameHover.x
+                        y: nameHover.y - height - 4
+                        text: modelData.name
+                    }
                 }
             }
 
@@ -109,6 +127,8 @@ Item {
                     title: modelData.displayTitle
                     subtitle: modelData.artist + " \u00b7 \u25b6 " + modelData.plays
                     onClicked: page.albumClicked(modelData.id)
+                    menuEnabled: true
+                    onMenuRequested: page.menuRequested(library.albumTrackIds(modelData.id))
                 }
             }
 
@@ -131,6 +151,8 @@ Item {
                     title: modelData.name
                     subtitle: "\u25b6 " + modelData.plays + " \u00b7 " + Theme.plural(modelData.tracks, "pista", "pistas")
                     onClicked: page.artistClicked(modelData.id, modelData.name)
+                    menuEnabled: true
+                    onMenuRequested: page.menuRequested(library.artistTrackIds(modelData.id))
                 }
             }
 

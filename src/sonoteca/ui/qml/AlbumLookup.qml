@@ -65,6 +65,20 @@ Popup {
         close()
     }
 
+    function previewErrorCount() {
+        var n = 0
+        for (var i = 0; i < candidates.length; i++) if (candidates[i].previewState === "error") n++
+        return n
+    }
+    function retry() {          // la b\u00fasqueda en MusicBrainz est\u00e1 en cach\u00e9: solo se vuelven a pedir las miniaturas
+        candidates = []
+        selected = -1
+        error = ""
+        status = "Buscando\u2026"
+        step = 0
+        online.requestAlbumCandidates(albumId, 0)
+    }
+
     Connections {
         target: online
         function onProgress(message) { if (root.visible && root.step !== 1) root.status = message }
@@ -130,7 +144,7 @@ Popup {
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
                     }
-                    Text { anchors.centerIn: parent; visible: !modelData.previewPath; text: "sin\nportada"; color: Theme.textDim; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter }
+                    Text { anchors.centerIn: parent; visible: !modelData.previewPath; text: modelData.previewState === "error" ? "no se pudo\ncargar" : "sin\nportada"; color: modelData.previewState === "error" ? Theme.warn : Theme.textDim; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter }
                 }
                 Column {
                     anchors { left: thumb.right; leftMargin: 12; right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
@@ -175,6 +189,19 @@ Popup {
             text: "Datos de MusicBrainz y portadas de Cover Art Archive."
             color: Theme.textDim
             font.pixelSize: 11
+        }
+        Row {
+            visible: root.step === 1 && root.previewErrorCount() > 0
+            width: parent.width
+            spacing: 10
+            Text {
+                width: parent.width - retryButton.width - 10
+                wrapMode: Text.WordWrap
+                color: Theme.warn
+                font.pixelSize: 12
+                text: "No se pudieron cargar " + root.previewErrorCount() + " miniaturas: el servicio de im\u00e1genes puede estar saturado. Puedes elegir igualmente o reintentar."
+            }
+            PillButton { id: retryButton; label: "Reintentar"; onClicked: root.retry() }
         }
         Row {
             anchors.right: parent.right

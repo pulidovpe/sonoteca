@@ -6,19 +6,24 @@ principal), así la interfaz nunca se congela esperando a internet.
 """
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, Signal, Slot
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
+from sonoteca.core import library
 from sonoteca.core import lyrics as store
 from sonoteca.core.db import connect
+from sonoteca.core.models import UNKNOWN_ARTIST
 from sonoteca.online import lyrics as flow
 from sonoteca.online import settings as online_settings
 from sonoteca.online.http import HttpClient, OfflineError, OnlineError
 from sonoteca.online.translate import KEY_HELP, DeepLTranslator, KeyStore, normalize_lang
 
+log = logging.getLogger(__name__)
+PREFETCH_DELAY_MS = 600     # pausa antes de buscar la letra de la pista que suena (evita consultar al saltar de pista en pista)
 OFFLINE_MESSAGE = "El modo sin conexión está activo. Actívalo en Archivo \u25b8 Internet\u2026"
 
 
@@ -42,6 +47,13 @@ class LyricsController(QObject):
         self._conn = connect(db_path)
         self._busy = False
         self._has_key: bool | None = None  # se consulta una vez (el llavero puede pedir permiso)
+        self._thread: threading.Thread | None = None
+        self._prefetch_id = 0
+        self._prefetch_waits = 0
+        self._prefetch_timer = QTimer(self)
+        self._prefetch_timer.setSingleShot(True)
+        self._prefetch_timer.setInterval(PREFETCH_DELAY_MS)
+        self._prefetch_timer.timeout.connect(self._prefetch_now)
 
     # ---- propiedades ----
     @Property(bool, notify=busyChanged)
@@ -106,12 +118,21 @@ class LyricsController(QObject):
         return store.lyrics_doc(self._conn, track_id, self.translateLang)
 
     # ---- consultas en línea ----
-    def _spawn(self, work: Callable[[object], None]) -> bool:
+    def _spawn(self, work: Callable[[object], None], quiet: bool = False) -> bool:
+        """Ejecuta `work` en un hilo. Con `quiet` (descarga automática en segundo plano) no se avisa si hay otra consulta en
+        curso y los errores no llegan a la interfaz: solo al registro."""
         if self._busy:
-            self.lyricsError.emit("Ya hay una consulta en curso; espera un momento.")
+            if not quiet:
+                self.lyricsError.emit("Ya hay una consulta en curso; espera un momento.")
             return False
         self._busy = True
         self.busyChanged.emit()
+
+        def fail(message: str) -> None:
+            if quiet:
+                log.debug("letra en segundo plano: %s", message)
+            else:
+                self.lyricsError.emit(message)
 
         def run() -> None:
             try:
@@ -121,17 +142,54 @@ class LyricsController(QObject):
                 finally:
                     conn.close()
             except OfflineError:
-                self.lyricsError.emit(OFFLINE_MESSAGE)
+                fail(OFFLINE_MESSAGE)
             except OnlineError as exc:
-                self.lyricsError.emit(str(exc))
+                fail(str(exc))
             except Exception as exc:  # noqa: BLE001  (se informa a la interfaz en vez de perderse)
-                self.lyricsError.emit(f"Error inesperado: {exc}")
+                fail(f"Error inesperado: {exc}")
             finally:
                 self._busy = False
                 self.busyChanged.emit()
 
-        threading.Thread(target=run, daemon=True).start()
+        self._thread = threading.Thread(target=run, daemon=True)
+        self._thread.start()
         return True
+
+    # ---- descarga automática, en segundo plano, de la letra de la pista que suena ----
+    @Slot(int)
+    def schedulePrefetch(self, track_id: int) -> None:
+        """Al sonar una canción: baja su letra sin que nadie la pida (si el modo sin conexión está desactivado y aún no la
+        tiene). Sin avisos ni errores en pantalla; si la página de letras está abierta, se actualiza sola."""
+        self._prefetch_id = int(track_id)
+        self._prefetch_waits = 0
+        if self._prefetch_id > 0:
+            self._prefetch_timer.start()               # reinicia la pausa: saltar de pista no consulta cada una
+
+    def _prefetch_now(self) -> None:
+        track_id = self._prefetch_id
+        if track_id <= 0 or online_settings.load().offline:
+            return
+        if self._busy:                                 # otra consulta en curso: se reintenta en un momento (con tope)
+            if self._prefetch_waits < 20:
+                self._prefetch_waits += 1
+                self._prefetch_timer.start()
+            return
+        row = library.get_track(self._conn, track_id)
+        if row is None or row["artist"] == UNKNOWN_ARTIST:
+            return
+        if not store.should_retry(store.get_stored(self._conn, track_id)):
+            return                                     # ya tiene letra, o se buscó hace poco y no había (se reintenta pasado un tiempo)
+        lang = self.translateLang
+
+        def work(conn) -> None:
+            client = self.client_factory()
+            try:
+                doc = flow.fetch_lyrics(client, conn, track_id, lang=lang, force=False)
+            finally:
+                client.close()
+            self.lyricsReady.emit(track_id, doc)
+
+        self._spawn(work, quiet=True)
 
     @Slot(int, bool)
     def request(self, track_id: int, force: bool) -> None:

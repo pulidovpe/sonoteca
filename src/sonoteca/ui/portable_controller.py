@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import threading
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-from sonoteca.core import paths, portable
+from sonoteca.core import db_restore, paths, portable
 from sonoteca.core.db import connect, default_db_path
 
 
@@ -73,6 +73,25 @@ class PortableController(QObject):
         try:
             portable.stage_import(path, new_music_root or None, data=paths.data_dir())
         except portable.PortableError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "error": ""}
+
+    @Slot(result="QVariantList")
+    def backups(self) -> list:
+        """Copias de seguridad previas a actualizar la biblioteca (library.db.v<N>.bak), la más nueva primero."""
+        found = []
+        for item in db_restore.list_backups(self._db_path):
+            size = item["size"]
+            found.append({**item, "when": datetime.fromtimestamp(item["mtime"]).strftime("%d/%m/%Y %H:%M"),
+                          "sizeText": f"{size // (1024 * 1024)} MB" if size >= 1024 * 1024 else f"{max(1, size // 1024)} KB"})
+        return found
+
+    @Slot(str, result="QVariantMap")
+    def stageRestore(self, backup_path: str) -> dict:
+        """Prepara «restaurar copia anterior»; se aplica al volver a abrir la aplicación (la biblioteca actual se aparta, no se borra)."""
+        try:
+            db_restore.stage_restore(backup_path, data=paths.data_dir())
+        except (db_restore.RestoreError, OSError) as exc:
             return {"ok": False, "error": str(exc)}
         return {"ok": True, "error": ""}
 

@@ -64,4 +64,4 @@ El script es `.github/scripts/upgrade_check.py` (pasos `create`, `verify`, `refu
 Limitación: los datos de ejemplo se insertan por SQL; no pasan por el escáner ni por ficheros de audio reales.
 
 ## Datos de desarrollo ≠ datos reales
-Ejecutar una versión de desarrollo sobre tu biblioteca real **migra su base** (esquema v10 desde 1.0.1) y las apps antiguas dejan de abrirla («La base tiene versión 10, más nueva que esta app»). No hay vuelta atrás automática. Para desarrollar o probar binarios viejos: `SONOTECA_DATA_DIR=~/sonoteca-dev ./sonoteca gui`.
+Ejecutar una versión de desarrollo sobre tu biblioteca real **migra su base** (esquema v10 desde 1.0.1) y las apps antiguas dejan de abrirla («La base tiene versión 10, más nueva que esta app»). Desde la versión 1.0.29 la app guarda una copia previa (`library.db.v<N>.bak`) y se puede volver atrás con **Archivo ▸ Restaurar copia anterior…** o `sonoteca db-restore` (ver `docs/MIGRACIONES.md`). Para desarrollar o probar binarios viejos: `SONOTECA_DATA_DIR=~/sonoteca-dev ./sonoteca gui`.

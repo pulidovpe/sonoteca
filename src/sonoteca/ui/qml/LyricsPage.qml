@@ -31,6 +31,7 @@ Item {
     readonly property string mode: hasTranslation ? viewMode : "original"
     property int activeIndex: (doc.synced === true && playingThis) ? indexFor(player.position) : -1
     readonly property string emptyMessage: {
+        if (shownId < 0) return "Las canciones que solo se reproducen (sin agregarlas a la biblioteca) no tienen letra guardada."
         if (shownId <= 0) return "Reproduce una canci\u00f3n para ver su letra."
         if (lyrics.busy) return ""
         if (!doc.stored) return online.offline

@@ -163,7 +163,7 @@ Popup {
             Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.warn; font.pixelSize: 13; visible: !!root.summary.offline
                    text: "Se detuvo porque el modo sin conexi\u00f3n est\u00e1 activo." }
             Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.warn; font.pixelSize: 13; visible: !!root.summary.aborted || (root.summary.errors || 0) > 0
-                   text: (root.summary.errors || 0) + " errores de red" + (root.summary.aborted ? "; se detuvo tras varios fallos seguidos. Revisa tu conexi\u00f3n y vuelve a intentarlo." : ".") }
+                   text: (root.summary.errors || 0) + " errores de red" + ((root.summary.paused || 0) > 0 ? "; hizo " + root.summary.paused + " pausa(s) esperando a que el servicio respondiera" : "") + (root.summary.aborted ? "; se detuvo tras varios fallos seguidos. Revisa tu conexi\u00f3n y vuelve a intentarlo." : ".") }
             Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.textDim; font.pixelSize: 13; visible: !!root.summary.cancelled
                    text: "Cancelado: lo ya descargado se conserva." }
         }
