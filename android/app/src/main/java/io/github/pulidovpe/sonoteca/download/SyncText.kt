@@ -77,10 +77,22 @@ object SyncText {
         return if (failed > 0) "$base ${pick(failed, "Falló 1", "Fallaron $failed")}: $firstError" else base
     }
 
-    /** Resultado de borrar lo descargado. */
-    fun deleted(deleted: Int, failed: Int): String =
+    /** Resultado de borrar lo descargado; con el motivo del primer fallo si se conoce. */
+    fun deleted(deleted: Int, failed: Int, firstError: String? = null): String =
         "${pick(deleted, "Borrada 1 pista", "Borradas $deleted pistas")} del teléfono." +
-            if (failed > 0) " ${pick(failed, "No se pudo borrar 1.", "No se pudieron borrar $failed.")}" else ""
+            if (failed > 0) {
+                " ${pick(failed, "No se pudo borrar 1", "No se pudieron borrar $failed")}" + if (firstError != null) ": $firstError" else "."
+            } else {
+                ""
+            }
+
+    /** Android pidió permiso para borrar archivos que no son de esta instalación y la persona no lo concedió. */
+    fun deleteCancelled(count: Int): String =
+        "No se ${pick(count, "borró 1 pista", "borraron $count pistas")}: Android pidió tu permiso para borrar archivos de una instalación anterior y no se concedió."
+
+    /** Descargas anotadas cuyo archivo ya no estaba en el teléfono (p. ej. borrado desde el gestor de archivos): se olvidan. */
+    fun forgotten(n: Int): String =
+        if (n > 0) " ${pick(n, "Se quitó 1 descarga cuyo archivo ya no estaba", "Se quitaron $n descargas cuyo archivo ya no estaba")} en el teléfono." else ""
 
     /** Pregunta de confirmación antes de borrar. */
     fun confirmDelete(count: Int, label: String): String =

@@ -86,6 +86,17 @@ class SyncTextTest {
     }
 
     @Test
+    fun deleteMessagesExplainTheReasonAndThePermissionCase() {
+        assertEquals("Borrada 1 pista del teléfono. No se pudo borrar 1: disco lleno", SyncText.deleted(1, 1, "disco lleno"))
+        assertEquals("Borradas 0 pistas del teléfono. No se pudieron borrar 3.", SyncText.deleted(0, 3, null))
+        assertEquals("No se borró 1 pista: Android pidió tu permiso para borrar archivos de una instalación anterior y no se concedió.", SyncText.deleteCancelled(1))
+        assertTrue(SyncText.deleteCancelled(4).startsWith("No se borraron 4 pistas:"))
+        assertEquals("", SyncText.forgotten(0))
+        assertEquals(" Se quitó 1 descarga cuyo archivo ya no estaba en el teléfono.", SyncText.forgotten(1))
+        assertEquals(" Se quitaron 8 descargas cuyo archivo ya no estaba en el teléfono.", SyncText.forgotten(8))
+    }
+
+    @Test
     fun playsMessagesAgreeInNumber() {
         assertEquals("Subida 1 reproducción al escritorio.", SyncText.playsUploaded(1))
         assertEquals("Subidas 15 reproducciones al escritorio.", SyncText.playsUploaded(15))

@@ -2,11 +2,13 @@ package io.github.pulidovpe.sonoteca
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.provider.MediaStore
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.clickable
@@ -130,6 +132,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Leer audio: sin este permiso Android oculta los archivos de Music/Sonoteca que dejó una instalación anterior (sin dueño).
+    private val audioPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private fun askAudioPermission() {
+        val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED) audioPermission.launch(permission)
+    }
+
+    // Diálogo del sistema «¿Permitir que Sonoteca borre estos archivos?», para los que no son de esta instalación.
+    private val deleteLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        viewModel.onDeleteRequestResult(result.resultCode == RESULT_OK)
+    }
+
+    private fun launchDeleteRequest(request: DeleteRequest) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            viewModel.onDeleteRequestResult(false)
+            return
+        }
+        try {
+            val sender = MediaStore.createDeleteRequest(contentResolver, request.uris).intentSender
+            deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        } catch (e: Exception) {
+            viewModel.onDeleteRequestResult(false)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // tema «Neón» siempre oscuro: barras del sistema transparentes con iconos claros
@@ -139,9 +167,12 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             SonotecaTheme {
-                Surface(modifier = Modifier.fillMaxSize()) { SonotecaApp(viewModel, onBeforePlay = this::askNotificationPermission) }
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    SonotecaApp(viewModel, onBeforePlay = this::askNotificationPermission, onDeleteRequest = this::launchDeleteRequest)
+                }
             }
         }
+        askAudioPermission()
     }
 }
 
@@ -162,11 +193,13 @@ private enum class Dest(val label: String, val icon: String) {
 }
 
 @Composable
-fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit) {
+fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit, onDeleteRequest: (DeleteRequest) -> Unit) {
     val pairing by viewModel.pairing.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val message by viewModel.message.collectAsState()
     val syncReport by viewModel.syncReport.collectAsState()
+    val deleteRequest by viewModel.deleteRequest.collectAsState()
+    LaunchedEffect(deleteRequest) { deleteRequest?.let(onDeleteRequest) }
     val artists by viewModel.artists.collectAsState()
     val tracks by viewModel.trackCount.collectAsState()
     val playlists by viewModel.playlistCount.collectAsState()

@@ -94,6 +94,9 @@ abstract class LibraryDao {
     @Query("SELECT trackUuid, hash FROM downloads")
     abstract suspend fun downloadedHashes(): List<DownloadedHash>
 
+    @Query("SELECT * FROM downloads")
+    abstract suspend fun allDownloads(): List<DownloadEntity>
+
     @Query("SELECT * FROM downloads WHERE trackUuid = :uuid")
     abstract suspend fun downloadFor(uuid: String): DownloadEntity?
 

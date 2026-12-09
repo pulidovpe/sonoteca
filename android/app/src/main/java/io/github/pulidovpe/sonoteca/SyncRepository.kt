@@ -1,10 +1,14 @@
 package io.github.pulidovpe.sonoteca
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import io.github.pulidovpe.sonoteca.db.AppDatabase
 import io.github.pulidovpe.sonoteca.db.CoverSample
 import io.github.pulidovpe.sonoteca.db.PlayableTrack
@@ -12,6 +16,8 @@ import io.github.pulidovpe.sonoteca.db.PlaylistEntity
 import io.github.pulidovpe.sonoteca.db.PlaylistTrackEntity
 import io.github.pulidovpe.sonoteca.db.TrackEntity
 import io.github.pulidovpe.sonoteca.db.TrackHashRow
+import io.github.pulidovpe.sonoteca.download.BlockedFile
+import io.github.pulidovpe.sonoteca.download.DeleteOutcome
 import io.github.pulidovpe.sonoteca.download.DownloadPlan
 import io.github.pulidovpe.sonoteca.download.DownloadProgress
 import io.github.pulidovpe.sonoteca.download.DownloadSummary
@@ -74,6 +80,7 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
         } catch (e: Exception) {
             null
         }
+        val forgotten = reconcileDownloads()
         val manifest = SyncApi(pairing.host, pairing.port, pairing.fingerprint, pairing.token).manifest()
         // si el escritorio aún no tiene la huella de una pista que ya conocemos (la reescribió), se conserva la anterior:
         // así lo descargado sigue contando como descargado hasta que llegue la nueva
@@ -100,7 +107,7 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
         } catch (e: Exception) {
             0
         }
-        summary(manifest) + SyncText.lyricsLine(lyrics.saved, lyrics.failed) + SyncText.lyricsStored(lyricsOnPhone) + when {
+        summary(manifest) + SyncText.forgotten(forgotten) + SyncText.lyricsLine(lyrics.saved, lyrics.failed) + SyncText.lyricsStored(lyricsOnPhone) + when {
             uploaded == null -> " No se pudieron subir las reproducciones: se reintentará."
             uploaded > 0 -> " ${SyncText.playsUploaded(uploaded)}"
             else -> ""
@@ -190,29 +197,77 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
 
     /** Qué falta por descargar de una selección (artista, álbum o lista) y cuánto espacio libre hay. */
     suspend fun plan(selection: Selection): DownloadPlan = withContext(Dispatchers.IO) {
+        reconcileDownloads()   // una descarga cuyo archivo ya no existe no debe contar como descargada
         val have = db.library().downloadedHashes().associate { it.trackUuid to it.hash }
         buildPlan(selection.label, tracksFor(selection), have, freeBytes(), unavailableUuids(), waitingUuids())
     }
 
     /**
-     * Borra del teléfono lo descargado de una selección: la entrada de MediaStore y el registro. No toca el escritorio ni el catálogo.
-     * Devuelve (borradas, fallidas). Si la entrada ya no existe, cuenta como borrada.
+     * Con el permiso de leer audio también se ven los archivos de `Music/Sonoteca` que una instalación anterior dejó sin dueño;
+     * sin él, un archivo así parecería «ausente».
      */
-    suspend fun deleteDownloads(selection: Selection): Pair<Int, Int> = withContext(Dispatchers.IO) {
+    private fun hasAudioReadPermission(): Boolean {
+        val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /** `true`/`false` según la entrada exista o no en MediaStore; `null` si no se pudo saber (en ese caso no se toca nada). */
+    private fun mediaEntryExists(uri: Uri): Boolean? =
+        try {
+            context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.moveToFirst() }
+        } catch (e: Exception) {
+            null
+        }
+
+    /**
+     * Quita de las descargas anotadas las pistas cuyo archivo ya no existe en el teléfono (p. ej. se borró con el gestor de archivos):
+     * si no, siguen contando como descargadas, fallan al reproducir y no se pueden volver a bajar. Devuelve cuántas quitó.
+     * Solo actúa con el permiso de leer audio, para no confundir un archivo sin dueño con uno que ya no existe.
+     */
+    suspend fun reconcileDownloads(): Int = withContext(Dispatchers.IO) {
+        if (!hasAudioReadPermission()) return@withContext 0
+        val dao = db.library()
+        var removed = 0
+        for (download in dao.allDownloads()) {
+            if (mediaEntryExists(Uri.parse(download.uri)) == false) {
+                dao.deleteDownload(download.trackUuid)
+                removed++
+            }
+        }
+        removed
+    }
+
+    /**
+     * Borra del teléfono lo descargado de una selección: la entrada de MediaStore y el registro. No toca el escritorio ni el catálogo.
+     * Si la entrada ya no existe, cuenta como borrada. Los archivos que Android no deja borrar a esta instalación (no son suyos) van en
+     * `blocked`: se piden al sistema con su diálogo de confirmación.
+     */
+    suspend fun deleteDownloads(selection: Selection): DeleteOutcome = withContext(Dispatchers.IO) {
         val dao = db.library()
         var deleted = 0
         var failed = 0
+        var firstError: String? = null
+        val blocked = mutableListOf<BlockedFile>()
         for (track in tracksFor(selection)) {
             val download = dao.downloadFor(track.uuid) ?: continue
             try {
                 context.contentResolver.delete(Uri.parse(download.uri), null, null)
                 dao.deleteDownload(track.uuid)
                 deleted++
+            } catch (e: SecurityException) {
+                blocked.add(BlockedFile(track.uuid, download.uri))
             } catch (e: Exception) {
                 failed++
+                if (firstError == null) firstError = e.message ?: e.javaClass.simpleName
             }
         }
-        deleted to failed
+        DeleteOutcome(deleted, failed, blocked, firstError)
+    }
+
+    /** Olvida las descargas anotadas de estas pistas (cuando el sistema ya borró sus archivos). */
+    suspend fun forgetDownloads(uuids: List<String>) = withContext(Dispatchers.IO) {
+        val dao = db.library()
+        uuids.forEach { dao.deleteDownload(it) }
     }
 
     suspend fun download(pairing: Pairing, plan: DownloadPlan, onProgress: (DownloadProgress) -> Unit): DownloadSummary {
