@@ -1,6 +1,5 @@
 package io.github.pulidovpe.sonoteca
 
-import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -207,7 +206,8 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
      * sin él, un archivo así parecería «ausente».
      */
     private fun hasAudioReadPermission(): Boolean {
-        val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        // nombre completo: `Manifest` a secas es el manifiesto de sincronización (net.Manifest)
+        val permission = if (Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
         return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
 
