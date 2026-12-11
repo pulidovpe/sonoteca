@@ -161,6 +161,16 @@ class PlayerController(private val context: Context) {
         if (index in 0 until connected.mediaItemCount && index != connected.currentMediaItemIndex) connected.removeMediaItem(index)
     }
 
+    /**
+     * Quita de la cola las pistas que ya no están descargadas (se borró su archivo): si no, darían «No se puede reproducir» una a una.
+     * Incluye la que suena; si la cola se queda vacía, el reproductor se para.
+     */
+    fun removeTracksNotIn(downloaded: Set<String>) {
+        val connected = controller ?: return
+        val ids = List(connected.mediaItemCount) { connected.getMediaItemAt(it).mediaId }
+        QueueMoves.indicesNotIn(ids, downloaded).forEach { connected.removeMediaItem(it) }
+    }
+
     /** Mueve una pista de la cola de `from` a `to` (índices de la cola; lo que suena no se interrumpe). */
     fun moveItem(from: Int, to: Int) {
         val connected = controller ?: return

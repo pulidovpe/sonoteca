@@ -264,6 +264,9 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
         DeleteOutcome(deleted, failed, blocked, firstError)
     }
 
+    /** UUID de todas las pistas con una descarga anotada (aunque su huella ya no coincida con la del escritorio). */
+    suspend fun downloadedUuids(): Set<String> = withContext(Dispatchers.IO) { db.library().allDownloads().map { it.trackUuid }.toSet() }
+
     /** Olvida las descargas anotadas de estas pistas (cuando el sistema ya borró sus archivos). */
     suspend fun forgetDownloads(uuids: List<String>) = withContext(Dispatchers.IO) {
         val dao = db.library()

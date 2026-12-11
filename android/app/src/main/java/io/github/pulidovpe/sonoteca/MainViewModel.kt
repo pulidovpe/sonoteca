@@ -108,6 +108,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** La letra (con sus traducciones) guardada de una pista descargada, o `null` si no tiene. */
     suspend fun lyricsFor(uuid: String): Lyrics? = repository.lyricsFor(uuid)
 
+    /** Saca de la cola del reproductor lo que ya no está descargado (borrado, o archivo que ya no existe). */
+    private suspend fun purgeQueue() {
+        try {
+            player.removeTracksNotIn(repository.downloadedUuids())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // la cola se queda como está
+        }
+    }
+
     /** Resultado del diálogo del sistema para borrar archivos que no son de esta instalación. */
     fun onDeleteRequestResult(granted: Boolean) {
         val request = deleteRequest.value ?: return
@@ -115,6 +126,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             if (granted) {
                 repository.forgetDownloads(request.uuids)
+                purgeQueue()
                 notifyBriefly(SyncText.deleted(request.uuids.size, 0))
             } else {
                 message.value = SyncText.deleteCancelled(request.uuids.size)
@@ -194,6 +206,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // El catálogo guardado puede ser de otro escritorio (otros UUID): se renueva al emparejar para que las descargas no den «pista desconocida».
         try {
             syncReport.value = repository.sync(paired)
+            purgeQueue()
             notifyBriefly(head)
             null
         } catch (e: CancellationException) {
@@ -207,6 +220,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val current = pairing.value ?: return
         launchBusy {
             syncReport.value = repository.sync(current)
+            purgeQueue()
             notifyBriefly("Catálogo sincronizado.")
             null
         }
@@ -218,6 +232,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 planSelection = selection
                 plan.value = repository.plan(selection)
+                purgeQueue()   // el plan olvida las descargas fantasma: que no queden en la cola
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -251,6 +266,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             busy.value = true
             try {
                 val outcome = repository.deleteDownloads(ask.selection)
+                purgeQueue()
                 var failed = outcome.failed
                 var firstError = outcome.firstError
                 if (outcome.blocked.isNotEmpty()) {

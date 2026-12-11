@@ -15,6 +15,12 @@ object QueueMoves {
     /** A dónde mover la pista `from` para dejarla al final; `null` si ya es la última. */
     fun endTarget(from: Int, size: Int): Int? = if (from !in 0 until size || from == size - 1) null else size - 1
 
+    /**
+     * Posiciones (de mayor a menor, para poder quitarlas una a una sin que se muevan las demás) de las pistas de la cola que ya
+     * no están en `keep`: p. ej. las que se borraron del teléfono.
+     */
+    fun indicesNotIn(queue: List<String>, keep: Set<String>): List<Int> = queue.indices.filter { queue[it] !in keep }.sortedDescending()
+
     /** Copia de la lista con el elemento de `from` puesto en `to`; fuera de rango o sin cambio, devuelve la misma lista. */
     fun <T> move(list: List<T>, from: Int, to: Int): List<T> {
         if (from !in list.indices || to !in list.indices || from == to) return list

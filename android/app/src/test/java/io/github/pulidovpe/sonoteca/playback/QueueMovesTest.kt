@@ -43,6 +43,18 @@ class QueueMovesTest {
     }
 
     @Test
+    fun indicesNotInAreFoundFromTheEndSoTheyCanBeRemovedOneByOne() {
+        val queue = listOf("a", "b", "c", "d", "e")
+        assertEquals(listOf(4, 1), QueueMoves.indicesNotIn(queue, setOf("a", "c", "d")))
+        assertEquals(emptyList<Int>(), QueueMoves.indicesNotIn(queue, queue.toSet()))
+        assertEquals(listOf(4, 3, 2, 1, 0), QueueMoves.indicesNotIn(queue, emptySet())) // se borró todo: la cola se vacía
+        assertEquals(emptyList<Int>(), QueueMoves.indicesNotIn(emptyList(), setOf("a")))
+        // quitarlas en ese orden deja exactamente lo que se conserva
+        val remaining = queue.toMutableList().also { list -> QueueMoves.indicesNotIn(queue, setOf("a", "c", "d")).forEach { list.removeAt(it) } }
+        assertEquals(listOf("a", "c", "d"), remaining)
+    }
+
+    @Test
     fun theTargetsGiveTheExpectedQueueWhenApplied() {
         val queue = listOf("A", "B", "C", "D", "E")
         val current = 2 // suena C
