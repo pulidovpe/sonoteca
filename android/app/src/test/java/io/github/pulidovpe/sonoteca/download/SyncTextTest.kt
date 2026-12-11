@@ -67,6 +67,36 @@ class SyncTextTest {
     }
 
     @Test
+    fun theLyricsLineSaysOnlyWhatHappened() {
+        assertEquals("", SyncText.lyricsLine(0, 0))
+        assertEquals(" Se guardó la letra de 1 pista.", SyncText.lyricsLine(1, 0))
+        assertEquals(" Se guardaron las letras de 12 pistas.", SyncText.lyricsLine(12, 0))
+        assertEquals(" No se pudo bajar la letra de 1 pista: se reintentará al sincronizar.", SyncText.lyricsLine(0, 1))
+        assertEquals(
+            " Se guardaron las letras de 3 pistas. No se pudo bajar la letra de 2 pistas: se reintentará al sincronizar.",
+            SyncText.lyricsLine(3, 2),
+        )
+    }
+
+    @Test
+    fun theStoredLyricsCountIsOnlyShownWhenThereAreSome() {
+        assertEquals("", SyncText.lyricsStored(0))
+        assertEquals(" Letras en el teléfono: 1.", SyncText.lyricsStored(1))
+        assertEquals(" Letras en el teléfono: 204.", SyncText.lyricsStored(204))
+    }
+
+    @Test
+    fun deleteMessagesExplainTheReasonAndThePermissionCase() {
+        assertEquals("Borrada 1 pista del teléfono. No se pudo borrar 1: disco lleno", SyncText.deleted(1, 1, "disco lleno"))
+        assertEquals("Borradas 0 pistas del teléfono. No se pudieron borrar 3.", SyncText.deleted(0, 3, null))
+        assertEquals("No se borró 1 pista: Android pidió tu permiso para borrar archivos de una instalación anterior y no se concedió.", SyncText.deleteCancelled(1))
+        assertTrue(SyncText.deleteCancelled(4).startsWith("No se borraron 4 pistas:"))
+        assertEquals("", SyncText.forgotten(0))
+        assertEquals(" Se quitó 1 descarga cuyo archivo ya no estaba en el teléfono.", SyncText.forgotten(1))
+        assertEquals(" Se quitaron 8 descargas cuyo archivo ya no estaba en el teléfono.", SyncText.forgotten(8))
+    }
+
+    @Test
     fun playsMessagesAgreeInNumber() {
         assertEquals("Subida 1 reproducción al escritorio.", SyncText.playsUploaded(1))
         assertEquals("Subidas 15 reproducciones al escritorio.", SyncText.playsUploaded(15))

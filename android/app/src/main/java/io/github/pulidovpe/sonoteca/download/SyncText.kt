@@ -77,14 +77,35 @@ object SyncText {
         return if (failed > 0) "$base ${pick(failed, "Falló 1", "Fallaron $failed")}: $firstError" else base
     }
 
-    /** Resultado de borrar lo descargado. */
-    fun deleted(deleted: Int, failed: Int): String =
+    /** Resultado de borrar lo descargado; con el motivo del primer fallo si se conoce. */
+    fun deleted(deleted: Int, failed: Int, firstError: String? = null): String =
         "${pick(deleted, "Borrada 1 pista", "Borradas $deleted pistas")} del teléfono." +
-            if (failed > 0) " ${pick(failed, "No se pudo borrar 1.", "No se pudieron borrar $failed.")}" else ""
+            if (failed > 0) {
+                " ${pick(failed, "No se pudo borrar 1", "No se pudieron borrar $failed")}" + if (firstError != null) ": $firstError" else "."
+            } else {
+                ""
+            }
+
+    /** Android pidió permiso para borrar archivos que no son de esta instalación y la persona no lo concedió. */
+    fun deleteCancelled(count: Int): String =
+        "No se ${pick(count, "borró 1 pista", "borraron $count pistas")}: Android pidió tu permiso para borrar archivos de una instalación anterior y no se concedió."
+
+    /** Descargas anotadas cuyo archivo ya no estaba en el teléfono (p. ej. borrado desde el gestor de archivos): se olvidan. */
+    fun forgotten(n: Int): String =
+        if (n > 0) " ${pick(n, "Se quitó 1 descarga cuyo archivo ya no estaba", "Se quitaron $n descargas cuyo archivo ya no estaba")} en el teléfono." else ""
 
     /** Pregunta de confirmación antes de borrar. */
     fun confirmDelete(count: Int, label: String): String =
         "${pick(count, "Se borrará 1 pista", "Se borrarán $count pistas")} de «$label» de Música/Sonoteca. Tu escritorio y tu catálogo no se tocan."
+
+    /** Frase sobre las letras bajadas al sincronizar; vacía si no hubo novedades. */
+    fun lyricsLine(saved: Int, failed: Int): String = buildString {
+        if (saved > 0) append(" ${pick(saved, "Se guardó la letra de 1 pista.", "Se guardaron las letras de $saved pistas.")}")
+        if (failed > 0) append(" No se pudo bajar la letra de ${count(failed, "pista", "pistas")}: se reintentará al sincronizar.")
+    }
+
+    /** Cuántas letras hay guardadas en el teléfono tras sincronizar; vacía si ninguna. */
+    fun lyricsStored(n: Int): String = if (n > 0) " Letras en el teléfono: $n." else ""
 
     /** Reproducciones subidas al escritorio al sincronizar. */
     fun playsUploaded(n: Int): String = pick(n, "Subida 1 reproducción al escritorio.", "Subidas $n reproducciones al escritorio.")

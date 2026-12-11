@@ -7,9 +7,10 @@ from datetime import datetime, timezone
 
 from . import API_VERSION
 from ..core.db import SCHEMA_VERSION
+from .lyrics_payload import revisions as lyrics_revisions
 
 _TRACKS = """
-    SELECT t.uuid, f.content_hash AS raw_hash, f.hash_size AS raw_size, f.hash_mtime_ns AS raw_mtime, f.format, f.path AS path, t.title,
+    SELECT t.id AS track_id, t.uuid, f.content_hash AS raw_hash, f.hash_size AS raw_size, f.hash_mtime_ns AS raw_mtime, f.format, f.path AS path, t.title,
            ar.name AS artist, aa.name AS album_artist, al.title AS album,
            t.track_no, t.disc_no, COALESCE(t.year, al.year) AS year, t.duration, t.genre, t.has_cover,
            COALESCE((SELECT ps.plays FROM play_stats ps WHERE ps.track_id = t.id), 0) AS plays,
@@ -37,9 +38,12 @@ def build_manifest(conn: sqlite3.Connection) -> dict:
     (`complete: true`). Antes solo se anunciaban las pistas con huella, y mientras hubiera pendientes el móvil no borraba
     nada: no aparecían las novedades y seguían viéndose artistas y nombres viejos."""
     tracks, pending, missing = [], 0, 0
+    revs = lyrics_revisions(conn)
     for row in conn.execute(_TRACKS + " ORDER BY al.id, t.disc_no, t.track_no, t.id"):
         item = dict(row)
         path = item.pop("path")
+        # huella corta de la letra y sus traducciones (null si no hay letra): el móvil vuelve a pedirla solo si cambia
+        item["lyrics_rev"] = revs.get(item.pop("track_id"))
         raw_hash, raw_size, raw_mtime = item.pop("raw_hash"), item.pop("raw_size"), item.pop("raw_mtime")
         item["has_cover"] = bool(item["has_cover"])
         item["has_lyrics"] = bool(item["has_lyrics"])

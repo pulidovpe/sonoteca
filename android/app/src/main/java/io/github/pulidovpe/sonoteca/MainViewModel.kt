@@ -2,12 +2,15 @@ package io.github.pulidovpe.sonoteca
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.pulidovpe.sonoteca.db.AppDatabase
 import io.github.pulidovpe.sonoteca.download.DownloadPlan
 import io.github.pulidovpe.sonoteca.download.DownloadProgress
 import io.github.pulidovpe.sonoteca.download.SyncText
+import io.github.pulidovpe.sonoteca.lyrics.Lyrics
 import io.github.pulidovpe.sonoteca.net.SyncHttpException
 import io.github.pulidovpe.sonoteca.cover.CoverLoader
 import io.github.pulidovpe.sonoteca.db.CoverSample
@@ -53,6 +56,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Resumen de la última sincronización (huellas pendientes, archivos ausentes, vídeos…): se ve solo en la pestaña Escritorio. */
     val syncReport = MutableStateFlow<String?>(null)
 
+    /** Archivos que Android no deja borrar a esta instalación: la pantalla pide permiso al sistema y avisa del resultado. */
+    val deleteRequest = MutableStateFlow<DeleteRequest?>(null)
+
     /** Selección pendiente de confirmar (resumen antes de descargar) y progreso de la descarga en curso. */
     val plan = MutableStateFlow<DownloadPlan?>(null)
     val progress = MutableStateFlow<DownloadProgress?>(null)
@@ -97,6 +103,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun playFromList(index: Int) {
         val list = playable.value
         if (index in list.indices) player.play(list, index)
+    }
+
+    /** La letra (con sus traducciones) guardada de una pista descargada, o `null` si no tiene. */
+    suspend fun lyricsFor(uuid: String): Lyrics? = repository.lyricsFor(uuid)
+
+    /** Saca de la cola del reproductor lo que ya no está descargado (borrado, o archivo que ya no existe). */
+    private suspend fun purgeQueue() {
+        try {
+            player.removeTracksNotIn(repository.downloadedUuids())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // la cola se queda como está
+        }
+    }
+
+    /** Resultado del diálogo del sistema para borrar archivos que no son de esta instalación. */
+    fun onDeleteRequestResult(granted: Boolean) {
+        val request = deleteRequest.value ?: return
+        deleteRequest.value = null
+        viewModelScope.launch {
+            if (granted) {
+                repository.forgetDownloads(request.uuids)
+                purgeQueue()
+                notifyBriefly(SyncText.deleted(request.uuids.size, 0))
+            } else {
+                message.value = SyncText.deleteCancelled(request.uuids.size)
+            }
+        }
     }
 
     /** Toca `tracks` (p. ej. las canciones de un artista o álbum) empezando por la pista `index`. */
@@ -171,6 +206,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // El catálogo guardado puede ser de otro escritorio (otros UUID): se renueva al emparejar para que las descargas no den «pista desconocida».
         try {
             syncReport.value = repository.sync(paired)
+            purgeQueue()
             notifyBriefly(head)
             null
         } catch (e: CancellationException) {
@@ -184,6 +220,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val current = pairing.value ?: return
         launchBusy {
             syncReport.value = repository.sync(current)
+            purgeQueue()
             notifyBriefly("Catálogo sincronizado.")
             null
         }
@@ -195,6 +232,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 planSelection = selection
                 plan.value = repository.plan(selection)
+                purgeQueue()   // el plan olvida las descargas fantasma: que no queden en la cola
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -227,8 +265,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             busy.value = true
             try {
-                val (deleted, failed) = repository.deleteDownloads(ask.selection)
-                message.value = SyncText.deleted(deleted, failed)
+                val outcome = repository.deleteDownloads(ask.selection)
+                purgeQueue()
+                var failed = outcome.failed
+                var firstError = outcome.firstError
+                if (outcome.blocked.isNotEmpty()) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        // el sistema los borra si la persona lo permite (diálogo de Android); el resultado llega a onDeleteRequestResult
+                        deleteRequest.value = DeleteRequest(outcome.blocked.map { Uri.parse(it.uri) }, outcome.blocked.map { it.uuid })
+                    } else {
+                        failed += outcome.blocked.size
+                        if (firstError == null) firstError = "el archivo no es de esta instalación; bórralo desde la app Archivos"
+                    }
+                }
+                if (outcome.deleted > 0 || failed > 0 || outcome.blocked.isEmpty()) {
+                    message.value = SyncText.deleted(outcome.deleted, failed, firstError)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -317,3 +369,6 @@ private const val KEY_GRID = "grid"
 
 /** Cuánto dura un aviso breve (p. ej. «sonará a continuación») antes de ocultarse solo. */
 private const val BRIEF_MESSAGE_MS = 4_000L
+
+/** Archivos de `Music/Sonoteca` que hay que borrar con el permiso del sistema (`uris`) y las pistas a las que corresponden (`uuids`). */
+class DeleteRequest(val uris: List<Uri>, val uuids: List<String>)

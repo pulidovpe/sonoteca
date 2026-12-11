@@ -29,9 +29,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +48,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.pulidovpe.sonoteca.cover.CoverKeys
 import io.github.pulidovpe.sonoteca.cover.CoverLoader
+import io.github.pulidovpe.sonoteca.lyrics.Lyrics
+import io.github.pulidovpe.sonoteca.lyrics.LyricsLookup
 import io.github.pulidovpe.sonoteca.playback.PlaybackModes
 import io.github.pulidovpe.sonoteca.playback.PlaybackQueue
 import io.github.pulidovpe.sonoteca.playback.PlayerUi
@@ -121,7 +125,7 @@ fun MiniPlayerBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (!state.hasItem) {
-                        Text("Elige una pista para reproducir", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Elige una pista", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     } else if (error != null) {
                         Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     } else if (state.artist.isNotEmpty()) {
@@ -153,10 +157,22 @@ fun NowPlayingSheet(
     onShuffle: () -> Unit,
     onRepeat: () -> Unit,
     onQueue: () -> Unit,
+    loadLyrics: suspend (String) -> Lyrics?,
 ) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     val duration = state.durationMs.coerceAtLeast(1L)
     val error = state.error
+    // La letra (y sus traducciones) de la pista que suena, desde el archivo guardado en el teléfono. Se pide por pista: sin letra, «Letras» queda desactivado.
+    val uuid = state.current?.uuid
+    var lyrics by remember(uuid) { mutableStateOf<Lyrics?>(null) }
+    LaunchedEffect(uuid) { lyrics = if (uuid == null) null else loadLyrics(uuid) }
+    var showLyricsTab by rememberSaveable { mutableStateOf(false) }
+    val shownLyrics = lyrics
+    val lyricsVisible = showLyricsTab && shownLyrics != null
+    // la traducción elegida se recuerda de una pista a otra
+    var translationOn by rememberSaveable { mutableStateOf(true) }
+    var translationLang by rememberSaveable { mutableStateOf("") }
+    val pickedTranslation = if (shownLyrics != null) LyricsLookup.pickTranslation(shownLyrics.translations, translationOn, translationLang) else null
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -164,15 +180,44 @@ fun NowPlayingSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = true, onClick = {}, label = { Text("Portada") })
-                FilterChip(selected = false, onClick = {}, enabled = false, label = { Text("Letras") })
+                FilterChip(selected = !lyricsVisible, onClick = { showLyricsTab = false }, label = { Text("Portada") })
+                FilterChip(selected = lyricsVisible, onClick = { showLyricsTab = true }, enabled = shownLyrics != null, label = { Text("Letras") })
             }
-            PlayerCover(
-                covers,
-                state.current,
-                modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f),
-                shape = RoundedCornerShape(16.dp),
-            )
+            if (lyricsVisible && shownLyrics != null) {
+                if (shownLyrics.translations.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        shownLyrics.translations.forEach { translation ->
+                            val selected = pickedTranslation?.lang == translation.lang
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    if (selected) {
+                                        translationOn = false
+                                    } else {
+                                        translationOn = true
+                                        translationLang = translation.lang
+                                    }
+                                },
+                                label = { Text("Traducción · ${translation.lang}", maxLines = 1) },
+                            )
+                        }
+                    }
+                }
+                LyricsView(
+                    lyrics = shownLyrics,
+                    translation = pickedTranslation,
+                    positionMs = state.positionMs,
+                    onSeek = onSeek,
+                    modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().height(340.dp),
+                )
+            } else {
+                PlayerCover(
+                    covers,
+                    state.current,
+                    modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f),
+                    shape = RoundedCornerShape(16.dp),
+                )
+            }
             Text(
                 state.title.ifEmpty { "(sin título)" },
                 style = MaterialTheme.typography.titleLarge,
