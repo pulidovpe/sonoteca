@@ -1,6 +1,7 @@
 """Listas de reproducción personalizadas para QML (expuesto como `playlists`)."""
 from __future__ import annotations
 
+import random
 import sqlite3
 from pathlib import Path
 
@@ -26,6 +27,8 @@ class PlaylistController(QObject):
         self._conn = connect(db_path)
         self._revision = 0
         self._members: set[int] | None = None      # pistas que están en alguna lista (se recalcula tras cada cambio)
+        self._prefs = None                          # preferencias donde se guarda la semilla de cada portada (ver set_prefs)
+        self._seeds: dict[int, int] = {}            # semilla de la portada de cada lista (también en memoria si no hay preferencias)
 
     @Property(int, notify=changed)
     def revision(self) -> int:
@@ -69,8 +72,45 @@ class PlaylistController(QObject):
 
     @Slot(int, result="QVariantList")
     def coverAlbums(self, playlist_id: int) -> list[int]:
-        """Hasta 4 álbumes de la lista: con 2 o más se dibuja un collage como portada."""
-        return store.cover_album_ids(self._conn, playlist_id, 4)
+        """Hasta 4 álbumes elegidos al azar (con una semilla estable) de la lista: con 2 o más se dibuja un collage."""
+        return store.cover_album_ids(self._conn, playlist_id, 4, seed=self._cover_seed(playlist_id))
+
+    def set_prefs(self, prefs) -> None:
+        """Las semillas de las portadas se guardan en las preferencias de interfaz (core.prefs.Prefs)."""
+        self._prefs = prefs
+        self._seeds.clear()
+
+    def _cover_seed(self, playlist_id: int) -> int:
+        if playlist_id in self._seeds:
+            return self._seeds[playlist_id]
+        stored = self._prefs.get(f"playlistCoverSeed.{playlist_id}") if self._prefs is not None else None
+        seed = stored if isinstance(stored, int) and not isinstance(stored, bool) else store.default_cover_seed(playlist_id)
+        self._seeds[playlist_id] = seed
+        return seed
+
+    @Slot(int, result=bool)
+    def regenerateCover(self, playlist_id: int) -> bool:
+        """Recrea la portada: elige otros álbumes al azar (se puede repetir las veces que se quiera). False si no hay de dónde elegir."""
+        albums = store.cover_album_ids(self._conn, playlist_id, 100000)
+        if len(albums) < 2:
+            self.message.emit("La lista está vacía: no hay portada que recrear" if not albums
+                              else "Esta lista solo tiene un álbum: no hay otra portada que elegir")
+            return False
+        before = store.cover_album_ids(self._conn, playlist_id, 4, seed=self._cover_seed(playlist_id))
+        rng = random.SystemRandom()
+        seed = rng.randrange(1, 2 ** 31)
+        for _ in range(20):                          # una semilla que dé un collage distinto del que se ve ahora
+            if store.cover_album_ids(self._conn, playlist_id, 4, seed=seed) != before:
+                break
+            seed = rng.randrange(1, 2 ** 31)
+        self._seeds[playlist_id] = seed
+        if self._prefs is not None:
+            try:
+                self._prefs.set(f"playlistCoverSeed.{playlist_id}", seed)
+            except (ValueError, TypeError, OSError):
+                pass                                 # sin guardar: dura mientras la app esté abierta
+        self._bump()
+        return True
 
     @Slot(int, result="QVariantList")
     def trackIds(self, playlist_id: int) -> list[int]:

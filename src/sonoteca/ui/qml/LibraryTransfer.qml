@@ -10,11 +10,13 @@ Item {
     signal toastRequested(string text, int ms)
     property alias importDialog: importPopup
     property alias resetDialog: resetPopup
+    property alias restoreDialog: restorePopup
     property alias exportFile: exportFile
 
     function exportLibrary() { exportFile.open() }
     function importLibrary() { importFile.open() }
     function resetLibrary() { resetPopup.begin() }
+    function restoreBackup() { restorePopup.begin() }
 
     FileDialog {
         id: exportFile
@@ -149,6 +151,92 @@ Item {
                 PillButton { visible: importPopup.stage === "confirm"; label: "Cancelar"; onClicked: importPopup.close() }
                 PillButton { id: importButton; visible: importPopup.stage === "confirm"; label: "Importar"; primary: true; onClicked: importPopup.doImport() }
                 PillButton { visible: importPopup.stage === "restart"; label: "Cerrar Sonoteca"; primary: true; onClicked: Qt.quit() }
+            }
+        }
+    }
+
+    // Restaurar copia anterior: vuelve a una copia de seguridad hecha antes de actualizar la biblioteca (se aplica al volver a abrir la app)
+    Popup {
+        id: restorePopup
+        property var items: []
+        property int selected: 0
+        property string stage: "confirm"     // confirm | empty | restart
+        property string error: ""
+        property alias restoreButton: restoreButton
+
+        modal: true
+        focus: true
+        closePolicy: stage === "restart" ? Popup.NoAutoClose : Popup.CloseOnEscape
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(580, Overlay.overlay ? Overlay.overlay.width - 48 : 580)
+        padding: 24
+        background: Rectangle { color: Theme.panel; radius: 12; border.color: Theme.border; border.width: 1 }
+        Overlay.modal: Rectangle { color: Theme.scrim }
+
+        function begin() {
+            items = portable.backups().filter(function (b) { return b.ok })
+            selected = 0
+            error = ""
+            stage = items.length > 0 ? "confirm" : "empty"
+            open()
+        }
+        function doRestore() {
+            if (items.length === 0) return
+            var r = portable.stageRestore(items[selected].path)
+            if (!r.ok) { error = r.error; return }
+            stage = "restart"
+        }
+
+        contentItem: Column {
+            spacing: 14
+            Text {
+                width: parent.width; wrapMode: Text.WordWrap; color: Theme.text; font.pixelSize: 20; font.weight: Font.Bold
+                text: restorePopup.stage === "restart" ? "Restauraci\u00f3n preparada" : "Restaurar copia anterior"
+            }
+            Column {
+                width: parent.width
+                spacing: 10
+                visible: restorePopup.stage === "confirm"
+                Text {
+                    width: parent.width; wrapMode: Text.WordWrap; color: Theme.textDim; font.pixelSize: 14
+                    text: "Estas son las copias de seguridad que Sonoteca guard\u00f3 antes de actualizar tu biblioteca. Elige a cu\u00e1l volver:"
+                }
+                Repeater {
+                    model: restorePopup.items
+                    PillButton {
+                        label: "Formato v" + (modelData.version || 0) + "  \u2014  " + (modelData.when || "") + "  (" + (modelData.sizeText || "") + ")"
+                        primary: index === restorePopup.selected
+                        onClicked: restorePopup.selected = index
+                    }
+                }
+                Rectangle {
+                    width: parent.width; height: restoreWarn.implicitHeight + 20; radius: 8; color: Theme.warnBg; border.color: Theme.warnBorder
+                    Text {
+                        id: restoreWarn
+                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 12 }
+                        wrapMode: Text.WordWrap; color: Theme.warn; font.pixelSize: 13
+                        text: "Tu biblioteca actual NO se borra: se aparta en la carpeta \u00abbackups\u00bb de los datos. Lo creado despu\u00e9s de esa copia (listas, reproducciones) no estar\u00e1 en la restaurada. "
+                              + "Al volver a abrir, esta versi\u00f3n te pedir\u00e1 permiso para actualizar de nuevo la copia."
+                    }
+                }
+                Text { visible: restorePopup.error !== ""; width: parent.width; wrapMode: Text.WordWrap; color: Theme.danger; font.pixelSize: 13; text: restorePopup.error }
+            }
+            Text {
+                visible: restorePopup.stage === "empty"
+                width: parent.width; wrapMode: Text.WordWrap; color: Theme.textDim; font.pixelSize: 14
+                text: "No hay copias de seguridad de actualizaciones anteriores. Se crean solas cuando Sonoteca actualiza una biblioteca antigua."
+            }
+            Text {
+                visible: restorePopup.stage === "restart"
+                width: parent.width; wrapMode: Text.WordWrap; color: Theme.textDim; font.pixelSize: 14
+                text: "Cierra Sonoteca y vuelve a abrirla para terminar. Hasta entonces no cambia nada."
+            }
+            Row {
+                anchors.right: parent.right
+                spacing: 10
+                PillButton { visible: restorePopup.stage !== "restart"; label: restorePopup.stage === "empty" ? "Cerrar" : "Cancelar"; onClicked: restorePopup.close() }
+                PillButton { id: restoreButton; visible: restorePopup.stage === "confirm"; label: "Restaurar esta copia"; primary: true; onClicked: restorePopup.doRestore() }
+                PillButton { visible: restorePopup.stage === "restart"; label: "Cerrar Sonoteca"; primary: true; onClicked: Qt.quit() }
             }
         }
     }

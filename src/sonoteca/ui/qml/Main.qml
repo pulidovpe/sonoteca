@@ -30,6 +30,7 @@ ApplicationWindow {
             AppMenuItem { action: actExport }
             AppMenuItem { action: actImport }
             AppMenuItem { action: actReset }
+            AppMenuItem { action: actRestore }
             AppMenuSeparator { }
             AppMenuItem { action: actQuit }
         }
@@ -70,13 +71,14 @@ ApplicationWindow {
         }
     }
 
-    Action { id: actEditCurrent; text: "Editar tags de la pista actual\u2026"; shortcut: "Ctrl+E"; enabled: player.hasTrack; onTriggered: win.editTags([player.currentId]) }
+    Action { id: actEditCurrent; text: "Editar tags de la pista actual\u2026"; shortcut: "Ctrl+E"; enabled: player.hasTrack && player.currentId > 0; onTriggered: win.editTags([player.currentId]) }
     Action { id: actMini; text: "Mini reproductor"; shortcut: "Ctrl+Shift+M"; onTriggered: win.toggleMini() }
     Action { id: actServers; text: "Servidores de letras y portadas\u2026"; onTriggered: serversDialog.openDialog() }
     Action { id: actHarvest; text: "Descargar portadas e informaci\u00f3n\u2026"; onTriggered: harvestDialog.offer(true) }
     Action { id: actExport; text: "Exportar biblioteca\u2026"; onTriggered: transfer.exportLibrary() }
     Action { id: actImport; text: "Importar biblioteca\u2026"; onTriggered: transfer.importLibrary() }
     Action { id: actReset; text: "Empezar desde cero\u2026"; onTriggered: transfer.resetLibrary() }
+    Action { id: actRestore; text: "Restaurar copia anterior\u2026"; onTriggered: transfer.restoreBackup() }
     Action { id: actInternet; text: "Internet\u2026"; onTriggered: win.openInternetSettings() }
     Action { id: actQuit; text: "Salir"; shortcut: "Ctrl+Q"; onTriggered: Qt.quit() }
     Action { id: actScan; text: "Buscar m\u00fasica\u2026"; shortcut: "Ctrl+Shift+O"; onTriggered: scanDialog.openDialog(false) }
@@ -169,7 +171,10 @@ ApplicationWindow {
 
     property string section: "home"
     property bool firstRunPrompt: true   // con la biblioteca vacía, ofrece buscar la música al abrir
-    Component.onCompleted: if (firstRunPrompt && library.stats().tracks === 0) scanDialog.openDialog(true)
+    Component.onCompleted: {
+        if (firstRunPrompt && library.stats().tracks === 0) scanDialog.openDialog(true)
+        migrationNotice.showIfNeeded()
+    }
     property bool searching: false
     property bool videoOpen: false
     property var stats: (Theme.dataRevision, library.stats())
@@ -396,13 +401,77 @@ ApplicationWindow {
             if (stack.currentItem && stack.currentItem.playlistId === id) win.back()
         })
     }
+    // «Guardar la lista actual como lista». Las canciones de «Solo reproducir» (temporales) se agregan antes a la biblioteca;
+    // si alguna esta en un dispositivo externo no se guarda nada (dejarian de estar disponibles al desconectarlo)
+    property bool savingQueue: false
+    property var savingEntries: []
+    property string savingName: ""
     function saveQueueAsPlaylist() {
-        var queued = player.queueTrackIds()
-        if (queued.length === 0) return
+        var entries = player.queueEntries()
+        if (entries.length === 0 || savingQueue) return
+        var temps = entries.filter(function (e) { return e.temp })
+        if (temps.some(function (e) { return e.external })) {
+            confirmDialog.ask("No se puede guardar la lista", "Algunas canciones est\u00e1n en un dispositivo externo (pendrive o CD) y no se pueden agregar a la biblioteca, porque dejar\u00edan de estar disponibles al desconectarlo. Quita esas canciones de la lista para poder guardarla.", "Entendido", function () {})
+            return
+        }
         namePrompt.ask("Guardar la lista actual como lista", "", "Guardar", function (name) {
-            var r = playlists.createWithTracks(name, queued)
-            return r.ok ? "" : r.error
+            if (temps.length === 0) {
+                var r = playlists.createWithTracks(name, entries.map(function (e) { return e.id }))
+                return r.ok ? "" : r.error
+            }
+            savingEntries = entries
+            savingName = name
+            savingQueue = true
+            toast("Agregando " + temps.length + (temps.length === 1 ? " canci\u00f3n" : " canciones") + " a la biblioteca\u2026", 3000)
+            scanner.addDropped(temps.map(function (e) { return e.path }))
+            return ""
         })
+    }
+    // Ya agregadas: la lista se crea con los ids reales, en el orden de la cola (si el nombre existe: «Nombre (2)»…)
+    function finishSavingQueue(result) {
+        var info = result || {}
+        var why = info.excluded_files > 0 ? info.excluded_files + " est\u00e1n en carpetas que quitaste de la biblioteca"
+                : info.errors > 0 ? info.errors + " no se pudieron leer" : "no se encontraron tras agregarlas"
+        var temps = savingEntries.filter(function (e) { return e.temp })
+        var real = scanner.idsForPaths(temps.map(function (e) { return e.path }))
+        var ids = []
+        var next = 0
+        for (var i = 0; i < savingEntries.length; i++) {
+            var id = savingEntries[i].temp ? real[next++] : savingEntries[i].id
+            if (id > 0) ids.push(id)
+        }
+        var missing = savingEntries.length - ids.length
+        if (ids.length === 0) {
+            toast("No se pudo agregar ninguna canci\u00f3n a la biblioteca (" + why + "): la lista no se guard\u00f3", 6000)
+            return
+        }
+        for (var n = 1; n <= 30; n++) {
+            var name = n === 1 ? savingName : savingName + " (" + n + ")"
+            var created = playlists.createWithTracks(name, ids)
+            if (created.ok) {
+                var note = missing > 0 ? "; " + missing + " no se pudieron agregar a la biblioteca (" + why + ")" : ""
+                if (info.reincluded && info.reincluded.length > 0) {
+                    var names = info.reincluded.map(function (p) { return String(p).split(/[\\/]/).filter(function (s) { return s !== "" }).pop() })
+                    note += ". Se volvi\u00f3 a incluir en la biblioteca: " + names.join(", ")
+                }
+                if (note !== "") toast("Lista \u00ab" + name + "\u00bb creada con " + ids.length + " canciones" + note, 7000)
+                return
+            }
+        }
+        toast("No se pudo crear la lista", 4000)
+    }
+    Connections {
+        target: scanner
+        enabled: win.savingQueue
+        function onDropFinished(result) {
+            win.savingQueue = false
+            Theme.dataRevision++
+            win.finishSavingQueue(result)
+        }
+        function onDropError(message) {
+            win.savingQueue = false
+            win.toast(message, 5000)
+        }
     }
     function showPlaylistPicker(ids) { playlistPicker.openFor(ids) }
     function pickerNewList(ids) {
@@ -416,7 +485,14 @@ ApplicationWindow {
         trackMenu.allowDelete = !!allowDelete        // «Eliminar archivo» solo en Por revisar
         trackMenu.popup()
     }
+    function showPlaylistMenu(id, name) { playlistMenu.openFor(id, name) }
     function editTags(ids) {
+        for (var i = 0; i < ids.length; i++) {
+            if (ids[i] < 0) {
+                toast("Las canciones que solo se reproducen (sin agregarlas a la biblioteca) no se pueden editar", 4000)
+                return
+            }
+        }
         if (ids.length > 0) tagEditor.openFor(ids, 0, "")
     }
     function editArtistTags(artistId, name) {
@@ -451,7 +527,10 @@ ApplicationWindow {
         else if (many) what = ids.length + " canciones"
         else {
             var info = library.trackInfo(ids[0])
-            if (!info.id) return
+            if (!info.id) {
+                if (ids[0] < 0) toast("Esa canci\u00f3n solo se est\u00e1 reproduciendo: no est\u00e1 en la biblioteca", 4000)
+                return
+            }
             what = info.artist + " \u2014 " + info.title + "\n" + info.path
         }
         confirmDialog.ask("Quitar de la biblioteca",
@@ -514,7 +593,7 @@ ApplicationWindow {
     Component { id: homeComp; HomePage { onPlayOneRequested: (id) => win.playOne(id); onAlbumClicked: (id) => win.openAlbum(id); onArtistClicked: (id, name) => win.openArtist(id, name); onPlaylistClicked: (id) => win.openPlaylist(id); onMenuRequested: (ids) => win.showTrackMenu(ids) } }
     Component { id: albumsComp; AlbumsPage { onPlayOneRequested: (id) => win.playOne(id); onMenuRequested: (ids) => win.showTrackMenu(ids); onAlbumClicked: (id) => win.openAlbum(id); onNeedInternet: win.openInternetSettings(); onEditArtistRequested: (id, name) => win.editArtistTags(id, name) } }
     Component { id: albumComp; AlbumDetail { onEditRequested: (ids) => win.editTags(ids); onMenuRequested: (ids) => win.showTrackMenu(ids); onListRequested: (ids) => win.showPlaylistPicker(ids); onNewListRequested: (ids) => win.pickerNewList(ids); onRemoveRequested: (ids, label, whole) => win.confirmRemoveFromLibrary(ids, label, whole); onLookupRequested: (id, ids, unknown) => win.lookupAlbum(id, ids, unknown); onPlayOneRequested: (id) => win.playOne(id); onArtistRequested: (id, name) => win.openArtist(id, name) } }
-    Component { id: artistsComp; ArtistsPage { onArtistClicked: (id, name) => win.openArtist(id, name) } }
+    Component { id: artistsComp; ArtistsPage { onArtistClicked: (id, name) => win.openArtist(id, name); onMenuRequested: (ids) => win.showTrackMenu(ids) } }
     Component {
         id: reviewComp
         TrackListPage {
@@ -574,7 +653,7 @@ ApplicationWindow {
         }
     }
     Component { id: lyricsComp; LyricsPage { onSettingsRequested: lyricsSettings.openDialog(); onNeedInternet: win.openInternetSettings() } }
-    Component { id: playlistsComp; PlaylistsPage { onOpenPlaylist: (id) => win.openPlaylist(id); onNewRequested: win.newPlaylist(); onFoldersRequested: folderListsDialog.openDialog() } }
+    Component { id: playlistsComp; PlaylistsPage { onOpenPlaylist: (id) => win.openPlaylist(id); onNewRequested: win.newPlaylist(); onFoldersRequested: folderListsDialog.openDialog(); onMenuRequested: (id, name) => win.showPlaylistMenu(id, name) } }
     Component {
         id: playlistComp
         PlaylistDetail {
@@ -1040,6 +1119,19 @@ ApplicationWindow {
     TagEditor { id: tagEditor }
     Binding { target: DragState; property: "inputBlocked"; value: tagEditor.visible || tagEditor.opened || albumLookup.visible || albumLookup.opened }   // también aquí, por si el aviso del propio editor no llega
     TrackMenu { id: trackMenu; onRemoveRequested: (ids) => win.confirmRemoveFromLibrary(ids); onDeleteRequested: (id) => win.confirmDeleteFile(id); onArtistRequested: (id, name) => win.openArtist(id, name); onAlbumRequested: (id) => win.openAlbum(id); onLyricsRequested: (id) => win.showLyrics(id); onEditRequested: (ids) => win.editTags(ids); onListPickerRequested: (ids) => win.showPlaylistPicker(ids) }
+    PlaylistMenu { id: playlistMenu; onRenameRequested: (id, name) => win.renamePlaylist(id, name); onDeleteRequested: (id, name) => win.deletePlaylist(id, name) }
+    DropDialog { id: dropDialog }
+    // Archivos o carpetas soltados desde el Finder o el explorador (los arrastres internos de canciones no usan DropArea)
+    DropArea {
+        anchors.fill: parent
+        onDropped: (drop) => {
+            if (!drop.hasUrls || dropDialog.visible) return
+            var list = []
+            for (var i = 0; i < drop.urls.length; i++) list.push(drop.urls[i].toString())
+            dropDialog.openFor(list)
+        }
+    }
+    MigrationNoticeDialog { id: migrationNotice }
     NamePrompt { id: namePrompt }
     ConfirmDialog { id: confirmDialog }
     PlaylistPicker { id: playlistPicker; onNewRequested: (ids) => win.pickerNewList(ids); onDuplicatesFound: (listId, ids, count) => duplicateDialog.openFor(listId, ids, count) }

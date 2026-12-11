@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 from . import library_folders
@@ -208,4 +208,45 @@ def scan(conn: sqlite3.Connection, root: Path | str, progress: ProgressCb | None
         _refresh_album_years(conn)
         _prune_orphans(conn)
     library_folders.record_folders(conn, str(root), seen_dirs)
+    return result
+
+
+def add_files(conn: sqlite3.Connection, files: Iterable[Path | str],
+              progress: Callable[[int, Path], None] | None = None) -> ScanResult:
+    """Indexa archivos SUELTOS (p. ej. soltados sobre la ventana), sin recorrer carpetas ni quitar nada de la base.
+    Salta lo que el usuario excluyó y apunta su carpeta como «con música» SIN tocar el resto del registro de carpetas."""
+    result = ScanResult()
+    exclusions = library_folders.load_exclusions(conn)
+    known = {row["path"]: (row["size"], row["mtime_ns"]) for row in conn.execute("SELECT path, size, mtime_ns FROM files")}
+    folders: set[str] = set()
+    for count, raw in enumerate(files, start=1):
+        path = Path(raw).expanduser().resolve()
+        if exclusions.file_excluded(str(path)) or exclusions.folder_excluded(str(path.parent)):
+            continue
+        if progress is not None:
+            progress(count, path)
+        try:
+            st = path.stat()
+        except OSError as exc:
+            result.errors.append((path, f"{type(exc).__name__}: {exc}"))
+            continue
+        folders.add(str(path.parent))
+        if known.get(str(path)) == (st.st_size, st.st_mtime_ns):
+            result.unchanged += 1
+            continue
+        try:
+            meta = read_tags(path)
+        except TagReadError as exc:
+            result.errors.append((path, str(exc)))
+            continue
+        with conn:  # una transacción por archivo: un fallo no deja datos a medias
+            was_known = _upsert(conn, meta, st.st_size, st.st_mtime_ns)
+        if was_known:
+            result.updated += 1
+        else:
+            result.added += 1
+    with conn:
+        _refresh_album_years(conn)
+        _prune_orphans(conn)
+        conn.executemany("INSERT OR IGNORE INTO library_folders (path) VALUES (?)", [(f,) for f in sorted(folders)])
     return result

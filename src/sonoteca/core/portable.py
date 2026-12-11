@@ -147,6 +147,7 @@ def stage_import(bundle: Path | str, new_music_root: str | None = None, data: Pa
     pending = data / PENDING
     shutil.rmtree(pending, ignore_errors=True)
     (data / RESET_MARKER).unlink(missing_ok=True)   # si había un «empezar de cero» pendiente, manda esta importación
+    (data / "pending_restore").unlink(missing_ok=True)   # (y una restauración de copia pendiente, también: ver db_restore)
     pending.mkdir(parents=True)
     try:
         with zipfile.ZipFile(bundle) as z:
@@ -229,6 +230,7 @@ def stage_reset(keep_backup: bool = True, data: Path | None = None) -> None:
     data = data or paths.data_dir()
     data.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(data / PENDING, ignore_errors=True)   # una importación pendiente queda anulada
+    (data / "pending_restore").unlink(missing_ok=True)   # y una restauración de copia pendiente también (ver db_restore)
     (data / RESET_MARKER).write_text(json.dumps({"keep_backup": bool(keep_backup)}), encoding="utf-8")
 
 

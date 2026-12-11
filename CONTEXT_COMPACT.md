@@ -1,4 +1,4 @@
-# Sonoteca — CONTEXTO COMPACTO (v1.0.29)
+# Sonoteca — CONTEXTO COMPACTO (v1.0.30)
 
 > Pégalo al inicio de un chat nuevo del **agente principal** (app, sincronización, Android). Va **junto con el árbol del repo**: lo más seguro es
 > `git archive --format=zip -o ~/Desktop/sonoteca-arbol.zip HEAD` desde la rama de trabajo, ya fusionada con `origin/main` (el zip de mis entregas
@@ -29,7 +29,8 @@
   (`java Archivo.java`) contra el servidor Python. Usa rutas absolutas y `bash -c` (el shell por defecto es `sh`: sin `<( )`).
 
 ## Estado (2026-11-17)
-- **App de escritorio** (Python 3.12 + PySide6/QML, SQLite **esquema v10**): ver «Qué es / Mapa / UI / Trampas» abajo. Versión actual **1.0.29** (en curso en `feature/android-4`: letras y traducciones en el móvil). `main` trae hasta la 1.0.28. `feature/android` y `feature/android-2` ya están fusionadas u obsoletas (la primera tiene otro historial): no usarlas.
+- **App de escritorio** (Python 3.12 + PySide6/QML, SQLite **esquema v10**): ver «Qué es / Mapa / UI / Trampas» abajo. Versión actual **1.0.30** (en curso en `feature/android-4`: letras y traducciones en el móvil, descargas huérfanas). `main` trae la 1.0.29 del escritorio (tag `v1.0.29`, PR #20) y la 1.0.28 de Android. `feature/android` y `feature/android-2` ya están fusionadas u obsoletas (la primera tiene otro historial): no usarlas.
+- **Release 1.0.29 del escritorio** (hecho por el agente 2, 2026-12-07; PR #20 `feature/escritorio` → `main`, tag `v1.0.29`, release con binarios de Linux, macOS y Windows). Solo escritorio (Python y QML); **el esquema sigue en v10** y no toca `sync/` ni `android/`. Trae: soltar archivos o carpetas («Agregar a la biblioteca» / «Solo reproducir», con pistas temporales de id negativo, solo en memoria); migración con permiso previo y vuelta atrás (`core/db_restore.py`, `sonoteca db-restore`, menú Archivo ▸ Restaurar copia anterior…; `SONOTECA_AUTO_MIGRATE=1` salta la pregunta); portadas más robustas (fanart.tv opcional, desactivado); menús ⋮ en álbumes, artistas y listas; letras que se descargan al reproducir. Probado a mano por Pablo solo en macOS; Windows y Linux solo pasan la CI. **La numeración 1.0.x y el CHANGELOG siguen siendo míos**: mi siguiente versión es la 1.0.30.
 - **Sincronización con Android** (HECHA y verificada por USB con tu biblioteca): servidor HTTPS en `src/sonoteca/sync/` (`manifest, merge, pairing, tls, server, usb`), comandos `sonoteca sync-serve [--solo-usb]
   [--sin-adb]` y `sync-devices`. Protocolo en `docs/SYNC.md`. Decisiones: identidad estable `tracks.uuid` + `files.content_hash` (SHA-256 con caché); **HTTPS autofirmado con la huella fijada** al
   emparejar (código de 6 dígitos de un solo uso → token); listas con `uuid`/`updated_at` y «última modificación gana» + `deleted_playlists`; manifiesto con `pending_hash` (si > 0, **no se borra nada local**);

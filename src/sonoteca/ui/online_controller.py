@@ -16,7 +16,7 @@ from sonoteca.core import cover_store, paths
 from sonoteca.core.covers import artist_photo
 from sonoteca.core.db import connect
 from sonoteca.core.tag_writer import image_mime
-from sonoteca.online import coverart, enrich
+from sonoteca.online import cover_sources, enrich
 from sonoteca.online import settings as online_settings
 from sonoteca.online.http import HttpClient, OfflineError, OnlineError
 from sonoteca.online.wikipedia import ArtistInfo
@@ -34,6 +34,7 @@ def artist_photo_path(artist_id: int) -> Path:
 class OnlineController(QObject):
     offlineChanged = Signal()
     contactChanged = Signal()
+    fanartChanged = Signal()
     busyChanged = Signal()
     progress = Signal(str)
     artistInfoReady = Signal(int, "QVariantMap")  # id de artista, datos ({} si no se encontró)
@@ -59,6 +60,23 @@ class OnlineController(QObject):
     @Property(str, notify=contactChanged)
     def contact(self) -> str:
         return online_settings.load().contact
+
+    @Property(str, notify=fanartChanged)
+    def fanartKey(self) -> str:
+        return online_settings.load().fanart_key
+
+    @Property(str, notify=fanartChanged)
+    def fanartClientKey(self) -> str:
+        return online_settings.load().fanart_client_key
+
+    @Slot(str, str)
+    def setFanartKeys(self, key: str, client_key: str) -> None:
+        """Respaldo opcional de portadas (fanart.tv): con clave se usa cuando Cover Art Archive falla o no tiene la portada."""
+        stored = online_settings.load(apply_env=False)
+        stored.fanart_key = key.strip()
+        stored.fanart_client_key = client_key.strip()
+        online_settings.save(stored)
+        self.fanartChanged.emit()
 
     @Property(bool, notify=busyChanged)
     def busy(self) -> bool:
@@ -237,27 +255,35 @@ class OnlineController(QObject):
             out = []
             for i, c in enumerate(found, start=1):
                 self.progress.emit(f"Descargando miniaturas ({i}/{len(found)})\u2026")
-                try:
-                    preview = enrich.preview_cover(client, c)
-                except (OnlineError, ValueError):
-                    preview = None  # sin miniatura, el candidato igual se puede elegir
-                out.append({
-                    "id": c.release_group_id, "title": c.title, "artist": c.artist,
-                    "year": c.year or 0, "kind": c.kind, "confident": c.confident,
-                    "lengthMatch": c.length_match, "via": c.via,
-                    "previewPath": str(preview) if preview else "",
-                })
+                out.append(self._candidate_payload(client, c))
             self.albumCandidatesReady.emit(album_id, out)
 
         self._spawn(work)
+
+    @staticmethod
+    def _candidate_payload(client: HttpClient, c) -> dict:
+        """Un candidato para la ventana. `previewState`: 'ok' (hay miniatura), 'none' (el servicio dice que no tiene portada)
+        o 'error' (no se pudo descargar: saturación, tiempo agotado…; se puede reintentar). Así un fallo no parece «sin portada»."""
+        preview, state = None, "none"
+        try:
+            preview = enrich.preview_cover(client, c)
+            state = "ok" if preview else "none"
+        except (OnlineError, ValueError):
+            state = "error"
+        return {
+            "id": c.release_group_id, "title": c.title, "artist": c.artist,
+            "year": c.year or 0, "kind": c.kind, "confident": c.confident,
+            "lengthMatch": c.length_match, "via": c.via,
+            "previewPath": str(preview) if preview else "", "previewState": state,
+        }
 
     @Slot(str)
     def requestCover(self, release_group_id: str) -> None:
         def work(client: HttpClient, conn) -> None:
             self.progress.emit("Descargando la portada\u2026")
-            data = coverart.fetch_best(client, release_group_id)
+            data = cover_sources.fetch_cover(client, release_group_id)    # si falla lo dice (OnlineError), no «no existe»
             if not data:
-                self.onlineError.emit("Ese álbum no tiene portada en Cover Art Archive.")
+                self.onlineError.emit("Ese álbum no tiene portada disponible.")
                 return
             self.coverReady.emit(str(cover_store.store_chosen(data)))  # copia propia en la app
 

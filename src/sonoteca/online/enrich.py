@@ -10,7 +10,7 @@ from pathlib import Path
 from sonoteca.core import paths
 from sonoteca.core.models import UNKNOWN_ALBUM, UNKNOWN_ARTIST
 
-from . import coverart, musicbrainz, wikipedia
+from . import cover_sources, musicbrainz, wikipedia
 from .http import HttpClient
 from .musicbrainz import AlbumCandidate
 from .wikipedia import ArtistInfo
@@ -62,7 +62,7 @@ def preview_cover(client: HttpClient, candidate: AlbumCandidate, size: int = 250
     target = folder / f"{candidate.release_group_id}-{size}.jpg"
     if target.exists():
         return target
-    data = coverart.fetch_front(client, candidate.release_group_id, size)
+    data = cover_sources.fetch_thumbnail(client, candidate.release_group_id, size)
     if data is None:
         return None
     folder.mkdir(parents=True, exist_ok=True)
@@ -74,7 +74,7 @@ def preview_cover(client: HttpClient, candidate: AlbumCandidate, size: int = 250
 
 def download_cover(client: HttpClient, candidate: AlbumCandidate) -> bytes | None:
     """La portada más grande disponible, lista para guardar con `cover_store`."""
-    return coverart.fetch_best(client, candidate.release_group_id)
+    return cover_sources.fetch_cover(client, candidate.release_group_id)
 
 
 def stored_artist_info(conn: sqlite3.Connection, artist_id: int) -> dict | None:
