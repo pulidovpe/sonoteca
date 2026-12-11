@@ -21,7 +21,7 @@ data class ManifestTrack(
     val hasLyrics: Boolean,
     /** false = su archivo ya no está en el disco del escritorio (borrado, movido o disco desconectado): no se puede descargar. */
     val available: Boolean = true,
-    /** Huella corta de la letra y sus traducciones (`null`: sin letra, o un servidor anterior a 1.0.29 que no la manda). */
+    /** Huella corta de la letra y sus traducciones (`null`: sin letra, o un servidor anterior a 1.0.30 que no la manda). */
     val lyricsRev: String? = null,
 )
 

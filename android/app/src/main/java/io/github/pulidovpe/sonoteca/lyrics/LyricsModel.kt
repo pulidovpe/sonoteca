@@ -23,7 +23,7 @@ data class Lyrics(
  * armadas y las traducciones alineadas: aquí no se interpreta ningún LRC.
  */
 object LyricsParser {
-    /** `null` si el JSON no es válido o viene de un servidor anterior a 1.0.29 (sin `lines` ni `rev`). */
+    /** `null` si el JSON no es válido o viene de un servidor anterior a 1.0.30 (sin `lines` ni `rev`). */
     fun parse(json: String): Lyrics? {
         try {
             val root = JSONObject(json)

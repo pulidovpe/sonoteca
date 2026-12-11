@@ -20,6 +20,6 @@ class ManifestLyricsRevTest {
         val tracks = parseManifest(json).tracks.associateBy { it.title }
         assertEquals("f73bafb613dd228b", tracks.getValue("Con letra").lyricsRev)
         assertNull(tracks.getValue("Sin letra").lyricsRev)
-        assertNull(tracks.getValue("Servidor antiguo").lyricsRev) // un servidor anterior a 1.0.29 no la manda
+        assertNull(tracks.getValue("Servidor antiguo").lyricsRev) // un servidor anterior a 1.0.30 no la manda
     }
 }
