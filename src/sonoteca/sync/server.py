@@ -19,13 +19,14 @@ from urllib.parse import urlencode
 from ..core import content_hash
 from ..core.db import connect
 from . import API_VERSION, DEFAULT_PORT, merge, pairing, plays, tls
+from .artist_info import artist_info_payload
 from .lyrics_payload import lyrics_payload
 from .manifest import build_manifest
 
 MAX_BODY = 2 * 1024 * 1024
 CHUNK = 256 * 1024
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-_ROUTE_TRACK = re.compile(rf"^/v1/tracks/({_UUID})/(file|cover|artist|lyrics)$")
+_ROUTE_TRACK = re.compile(rf"^/v1/tracks/({_UUID})/(file|cover|artist|artist-info|lyrics)$")
 _ROUTE_PLAYLIST = re.compile(rf"^/v1/playlists/({_UUID})$")
 _MIME = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".flac": "audio/flac",
          ".ogg": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav"}
@@ -381,6 +382,12 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "private, max-age=3600")
             self.end_headers()
             self.wfile.write(data)
+        elif what == "artist-info":
+            info = artist_info_payload(conn, row["id"])
+            if info is None:
+                self._error(404, "el artista no tiene biografía")
+                return
+            self._json(200, info)
         else:
             payload = lyrics_payload(conn, row["id"])
             if payload is None:

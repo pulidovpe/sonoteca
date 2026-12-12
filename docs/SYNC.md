@@ -43,6 +43,7 @@ el certificado vive en `<datos>/sync/server-cert.pem`.
 | `GET /v1/tracks/{uuid}/file` | sí | audio; admite `Range` (206/416); cabeceras `ETag` y `X-Sonoteca-Hash` |
 | `GET /v1/tracks/{uuid}/cover` | sí | JPEG/PNG (404 si no hay) |
 | `GET /v1/tracks/{uuid}/artist` | sí | JPEG/PNG: imagen del artista de ÁLBUM de la pista, con la regla del escritorio (su foto descargada o, si no, la portada de un álbum suyo; 404 si no hay) |
+| `GET /v1/tracks/{uuid}/artist-info` | sí | `{name, bio, bio_source, bio_url, bio_lang, rev}`: la biografía del artista de ÁLBUM de la pista, tal como la tiene guardada el escritorio (404 si no tiene). Ver «Ficha del artista» abajo |
 | `GET /v1/tracks/{uuid}/lyrics` | sí | `{synced_lrc, original_text, language, synced, lines, translations, rev}` (404 si no hay letra o es instrumental). Ver «Letras» abajo |
 | `POST /v1/plays` | sí | `{events:[{id, track_uuid, played_at}]}` → `{accepted, duplicates, unknown:[id…], invalid:[id…]}` (ver «Estadísticas») |
 | `PUT /v1/playlists/{uuid}` | sí | `{name, updated_at, tracks:[uuid…]}` → `{applied, name, updated_at, missing:[uuid…]}` |
@@ -64,7 +65,7 @@ el móvil no ofrece esa pista para descargar (aunque conozca la antigua).
 conserva en su catálogo (lo ya descargado no se pierde) pero no la ofrece para descargar (el servidor respondería 410) y NO cuenta en `pending_hash` (antes se quedaba «pendiente» para siempre). El manifiesto añade `missing_files` (cuántas pistas no están en el disco)
 y `video_tracks` (vídeos de la biblioteca: no se sincronizan, solo audio). Un servidor antiguo no manda ninguno: el móvil lo toma como disponible y sin cuentas.
 Cada pista: `uuid, hash, size, format, title, artist, album_artist, album, track_no, disc_no, year, duration, genre,
-has_cover, has_lyrics, lyrics_rev, plays`. `lyrics_rev` = huella corta de la letra y sus traducciones (`null` si no hay letra; desde 1.0.30, campo opcional). `plays` = reproducciones totales de la pista en el escritorio (0 si ninguna; incluye las que ya subió el móvil). Cada lista: `uuid, name, updated_at, tracks` (uuid de pista, en orden).
+has_cover, has_lyrics, lyrics_rev, artist_rev, plays`. `lyrics_rev` = huella corta de la letra y sus traducciones (`null` si no hay letra; desde 1.0.30, campo opcional). `artist_rev` = huella corta de la biografía del artista de álbum de la pista (`null` si no tiene; campo opcional, los servidores anteriores no lo mandan). `plays` = reproducciones totales de la pista en el escritorio (0 si ninguna; incluye las que ya subió el móvil). Cada lista: `uuid, name, updated_at, tracks` (uuid de pista, en orden).
 
 ### Descarga
 El móvil guarda en un archivo temporal, calcula el SHA-256 y lo compara con `hash` del manifiesto **y** con
@@ -99,3 +100,10 @@ real y con el cortafuegos de macOS (la primera vez pedirá permitir conexiones e
 - `rev`: huella corta (16 hex) de la letra y de TODAS sus traducciones. Es la misma que el manifiesto anuncia en `lyrics_rev`: el móvil vuelve a pedir la letra solo si su `rev` guardada no coincide (p. ej. se tradujo después de bajarla).
 
 Cambios compatibles hacia atrás (la API sigue en v1): un móvil anterior ignora los campos nuevos.
+
+## Ficha del artista (biografía)
+`GET /v1/tracks/{uuid}/artist-info` se pide con el uuid de **cualquier pista del artista** (el artista de ÁLBUM, el mismo con el que el móvil agrupa Artistas y con el que ya resuelve su foto en `/v1/tracks/{uuid}/artist`). Devuelve lo que el escritorio **ya tiene guardado**: no consulta ninguna fuente externa, así que si la biografía no se ha descargado en el escritorio responde 404.
+- `name`: el nombre del artista. `bio`: el texto, sin espacios de más. `bio_source`, `bio_url` y `bio_lang`: de dónde salió (p. ej. Wikipedia), su enlace y el idioma (pueden venir vacíos). Quien la muestre debe **citar la fuente** (los textos de Wikipedia son CC BY-SA).
+- `rev`: huella corta (16 hex) del texto, la fuente, el enlace y el idioma. Es la que el manifiesto anuncia en `artist_rev` de cada pista de ese artista: el móvil vuelve a pedir la ficha solo si su `rev` guardada no coincide.
+- La foto no cambia: sigue siendo `/v1/tracks/{uuid}/artist`.
+- Cambios compatibles hacia atrás (la API sigue en v1).

@@ -5,6 +5,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 [versionado semántico](https://semver.org/lang/es/) mientras esté en alfa (0.x: la interfaz y la base de
 datos pueden cambiar entre versiones; la base se migra sola con `PRAGMA user_version`).
 
+## [Sin publicar]
+**Android y sincronización: biografía y fotos de los artistas en el móvil** (petición de Pablo). Se numerará al publicar.
+- **Ficha del artista, parte 1: el servidor** (el móvil aún no la usa). Nueva ruta `GET /v1/tracks/{uuid}/artist-info` con `name`, `bio`, `bio_source`, `bio_url`, `bio_lang` y `rev`: la biografía del **artista de álbum** de la pista, tal como la tiene guardada el escritorio (404 si no tiene; no consulta ninguna fuente externa). El manifiesto añade `artist_rev` por pista (huella corta de esa biografía, `null` si no hay), para que el móvil solo vuelva a pedirla cuando cambie. Cambios compatibles (la API sigue en v1). Código nuevo: `sync/artist_info.py`; pruebas nuevas: `tests/test_sync_artist_info.py` (7). `docs/SYNC.md` actualizado. La foto no cambia (sigue en `/v1/tracks/{uuid}/artist`).
+  Verificado aquí con **pytest real**: 113 pruebas de sincronización y letras en verde, y `ruff` limpio. El móvil, sin tocar en esta entrega.
+  Datos de Pablo (base de pruebas): 204 de 380 artistas tienen biografía y solo 7 fotos descargadas; la base real tiene 311 de 368 y 158 fotos. El móvil mostrará lo que haya en la base que sincroniza («Sin biografía» donde falte).
+
 ## [1.0.30] - 2026-12-09
 **Letras y traducciones en el móvil — parte 1: el servidor** (petición de Pablo: letras, y también las traducciones). El móvil aún no las usa: esta entrega solo prepara el servidor.
 - **Decisión de diseño**: el móvil **no vuelve a leer el LRC**. El servidor manda las líneas ya armadas como las arma el escritorio (`core.lyrics.build_lines`) y las traducciones alineadas línea por línea con ellas; así no puede desalinear una traducción por interpretar el LRC distinto, y no hay que reescribir y mantener un segundo lector en Kotlin.
