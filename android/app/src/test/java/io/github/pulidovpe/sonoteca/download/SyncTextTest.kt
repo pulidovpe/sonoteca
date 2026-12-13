@@ -79,6 +79,16 @@ class SyncTextTest {
     }
 
     @Test
+    fun theArtistInfoLinesSayOnlyWhatHappened() {
+        assertEquals("", SyncText.artistInfoLine(0, 0))
+        assertEquals(" Se guardó la ficha de 1 artista.", SyncText.artistInfoLine(1, 0))
+        assertEquals(" Se guardaron las fichas de 9 artistas.", SyncText.artistInfoLine(9, 0))
+        assertEquals(" No se pudo bajar la ficha de 1 artista: se reintentará al sincronizar.", SyncText.artistInfoLine(0, 1))
+        assertEquals("", SyncText.artistInfoStored(0))
+        assertEquals(" Fichas de artistas en el teléfono: 12.", SyncText.artistInfoStored(12))
+    }
+
+    @Test
     fun theStoredLyricsCountIsOnlyShownWhenThereAreSome() {
         assertEquals("", SyncText.lyricsStored(0))
         assertEquals(" Letras en el teléfono: 1.", SyncText.lyricsStored(1))

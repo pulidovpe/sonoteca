@@ -34,8 +34,12 @@ data class DownloadSummary(
     val firstError: String?,
     val lyricsSaved: Int = 0,
     val lyricsFailed: Int = 0,
+    val artistsSaved: Int = 0,
+    val artistsFailed: Int = 0,
 ) {
-    fun text(): String = SyncText.downloaded(ok, formatBytes(bytes), failed, firstError) + SyncText.lyricsLine(lyricsSaved, lyricsFailed)
+    fun text(): String =
+        SyncText.downloaded(ok, formatBytes(bytes), failed, firstError) +
+            SyncText.lyricsLine(lyricsSaved, lyricsFailed) + SyncText.artistInfoLine(artistsSaved, artistsFailed)
 }
 
 /**

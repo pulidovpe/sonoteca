@@ -15,6 +15,14 @@ import io.github.pulidovpe.sonoteca.db.PlaylistEntity
 import io.github.pulidovpe.sonoteca.db.PlaylistTrackEntity
 import io.github.pulidovpe.sonoteca.db.TrackEntity
 import io.github.pulidovpe.sonoteca.db.TrackHashRow
+import io.github.pulidovpe.sonoteca.artists.ArtistFiles
+import io.github.pulidovpe.sonoteca.artists.ArtistInfo
+import io.github.pulidovpe.sonoteca.artists.ArtistInfoParser
+import io.github.pulidovpe.sonoteca.artists.ArtistInfoStore
+import io.github.pulidovpe.sonoteca.artists.ArtistPlan
+import io.github.pulidovpe.sonoteca.artists.ArtistResult
+import io.github.pulidovpe.sonoteca.artists.ArtistWant
+import io.github.pulidovpe.sonoteca.db.ArtistSample
 import io.github.pulidovpe.sonoteca.download.BlockedFile
 import io.github.pulidovpe.sonoteca.download.DeleteOutcome
 import io.github.pulidovpe.sonoteca.download.DownloadPlan
@@ -46,6 +54,9 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
 
     // Letras y traducciones de lo descargado (archivos en files/lyrics; sin Room).
     private val lyricsStore = LyricsStore(context)
+
+    // Fichas (biografías) de los artistas con música descargada (archivos en files/artist-info; sin Room).
+    private val artistStore = ArtistInfoStore(context)
 
     private fun unavailableUuids(): Set<String> = catalogPrefs.getStringSet(KEY_UNAVAILABLE, emptySet()) ?: emptySet()
 
@@ -106,7 +117,16 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
         } catch (e: Exception) {
             0
         }
-        summary(manifest) + SyncText.forgotten(forgotten) + SyncText.lyricsLine(lyrics.saved, lyrics.failed) + SyncText.lyricsStored(lyricsOnPhone) + when {
+        // las fichas de los artistas con música descargada; el manifiesto dice qué artistas tienen biografía y su huella
+        val announced = manifest.tracks.groupBy { it.albumArtist }.mapValues { (_, tracks) -> tracks.firstNotNullOfOrNull { it.artistRev } }
+        val artists = updateArtistInfoSafely(pairing, db.library().downloadedArtistSamples(), announced)
+        val artistsOnPhone = try {
+            artistStore.revs().size
+        } catch (e: Exception) {
+            0
+        }
+        summary(manifest) + SyncText.forgotten(forgotten) + SyncText.lyricsLine(lyrics.saved, lyrics.failed) + SyncText.lyricsStored(lyricsOnPhone) +
+            SyncText.artistInfoLine(artists.saved, artists.failed) + SyncText.artistInfoStored(artistsOnPhone) + when {
             uploaded == null -> " No se pudieron subir las reproducciones: se reintentará."
             uploaded > 0 -> " ${SyncText.playsUploaded(uploaded)}"
             else -> ""
@@ -117,6 +137,59 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
     suspend fun lyricsFor(uuid: String): Lyrics? = withContext(Dispatchers.IO) {
         try {
             lyricsStore.read(uuid)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Pone al día las fichas de artista guardadas; nunca hace fallar la sincronización ni la descarga (se reintenta la próxima vez). */
+    private fun updateArtistInfoSafely(pairing: Pairing, samples: List<ArtistSample>, announced: Map<String, String?>?): ArtistResult =
+        try {
+            updateArtistInfo(pairing, samples, announced)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ArtistResult(failed = 1)
+        }
+
+    /**
+     * `announced`: artista de álbum -> huella que anuncia el manifiesto (`null` = sin biografía); `null` si no hay manifiesto a mano
+     * (justo después de descargar): entonces se piden solo las fichas que aún no están guardadas, y un 404 se ignora.
+     */
+    private fun updateArtistInfo(pairing: Pairing, samples: List<ArtistSample>, announced: Map<String, String?>?): ArtistResult {
+        val wanted = samples.associate {
+            ArtistFiles.key(it.albumArtist) to ArtistWant(it.uuid, announced?.get(it.albumArtist), known = announced?.containsKey(it.albumArtist) == true)
+        }
+        val stored = artistStore.revs()
+        ArtistPlan.toDelete(wanted.keys, wanted, stored).forEach { artistStore.delete(it) }
+        val pending = ArtistPlan.toFetch(wanted, stored)
+        if (pending.isEmpty()) return ArtistResult()
+        val api = SyncApi(pairing.host, pairing.port, pairing.fingerprint, pairing.token)
+        var saved = 0
+        var failed = 0
+        for ((position, key) in pending.withIndex()) {
+            try {
+                val json = api.artistInfo(wanted.getValue(key).sampleUuid) ?: continue   // 404: ese artista no tiene biografía
+                val info = ArtistInfoParser.parse(json)
+                if (info != null && artistStore.save(key, info.rev, json)) saved++ else failed++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SyncHttpException) {
+                failed++
+            } catch (e: IOException) {
+                failed += pending.size - position   // sin conexión: no insistir con el resto
+                break
+            }
+        }
+        return ArtistResult(saved, failed)
+    }
+
+    /** La ficha guardada de un artista (leída fuera del hilo principal); `null` si no hay o no se puede leer. */
+    suspend fun artistInfoFor(artistName: String): ArtistInfo? = withContext(Dispatchers.IO) {
+        try {
+            artistStore.read(artistName)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -281,7 +354,9 @@ class SyncRepository(private val context: Context, private val db: AppDatabase, 
             val wanted = db.library().downloadedWithLyrics().associateWith { LyricsWant(hasLyrics = true, rev = null) }
             updateLyricsSafely(pairing, downloaded, wanted)
         }
-        return summary.copy(lyricsSaved = lyrics.saved, lyricsFailed = lyrics.failed)
+        // y las fichas de los artistas de lo recién descargado (sin manifiesto: solo las que faltan)
+        val artists = withContext(Dispatchers.IO) { updateArtistInfoSafely(pairing, db.library().downloadedArtistSamples(), null) }
+        return summary.copy(lyricsSaved = lyrics.saved, lyricsFailed = lyrics.failed, artistsSaved = artists.saved, artistsFailed = artists.failed)
     }
 
     @Suppress("DEPRECATION")   // el almacenamiento principal; no hay una API más simple para el espacio libre

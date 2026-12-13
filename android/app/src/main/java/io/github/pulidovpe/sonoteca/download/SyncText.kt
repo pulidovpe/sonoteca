@@ -104,6 +104,15 @@ object SyncText {
         if (failed > 0) append(" No se pudo bajar la letra de ${count(failed, "pista", "pistas")}: se reintentará al sincronizar.")
     }
 
+    /** Frase sobre las fichas de artista bajadas; vacía si no hubo novedades. */
+    fun artistInfoLine(saved: Int, failed: Int): String = buildString {
+        if (saved > 0) append(" ${pick(saved, "Se guardó la ficha de 1 artista.", "Se guardaron las fichas de $saved artistas.")}")
+        if (failed > 0) append(" No se pudo bajar la ficha de ${count(failed, "artista", "artistas")}: se reintentará al sincronizar.")
+    }
+
+    /** Cuántas fichas de artista hay guardadas en el teléfono; vacía si ninguna. */
+    fun artistInfoStored(n: Int): String = if (n > 0) " Fichas de artistas en el teléfono: $n." else ""
+
     /** Cuántas letras hay guardadas en el teléfono tras sincronizar; vacía si ninguna. */
     fun lyricsStored(n: Int): String = if (n > 0) " Letras en el teléfono: $n." else ""
 

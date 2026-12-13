@@ -74,6 +74,14 @@ class SyncApi(
 
     fun manifest(): Manifest = parseManifest(request("GET", "/v1/manifest", null))
 
+    /** La ficha (biografía) del artista de álbum de la pista tal como la manda el servidor (JSON, docs/SYNC.md); `null` si no tiene (404). */
+    fun artistInfo(trackUuid: String): String? =
+        try {
+            request("GET", "/v1/tracks/$trackUuid/artist-info", null)
+        } catch (e: SyncHttpException) {
+            if (e.status == 404) null else throw e
+        }
+
     /** La letra de la pista tal como la manda el servidor (JSON, docs/SYNC.md); `null` si no tiene letra (404). */
     fun lyrics(trackUuid: String): String? =
         try {
