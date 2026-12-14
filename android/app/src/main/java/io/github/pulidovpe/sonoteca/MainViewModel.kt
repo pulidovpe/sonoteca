@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.pulidovpe.sonoteca.db.AppDatabase
 import io.github.pulidovpe.sonoteca.download.DownloadPlan
 import io.github.pulidovpe.sonoteca.download.DownloadProgress
+import io.github.pulidovpe.sonoteca.artists.ArtistInfo
 import io.github.pulidovpe.sonoteca.download.SyncText
 import io.github.pulidovpe.sonoteca.lyrics.Lyrics
 import io.github.pulidovpe.sonoteca.net.SyncHttpException
@@ -104,6 +105,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val list = playable.value
         if (index in list.indices) player.play(list, index)
     }
+
+    /** La ficha (biografía) guardada de un artista de álbum, o `null` si no la hay. */
+    suspend fun artistInfoFor(name: String): ArtistInfo? = repository.artistInfoFor(name)
 
     /** La letra (con sus traducciones) guardada de una pista descargada, o `null` si no tiene. */
     suspend fun lyricsFor(uuid: String): Lyrics? = repository.lyricsFor(uuid)

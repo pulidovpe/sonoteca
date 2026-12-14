@@ -32,9 +32,10 @@ class CoverLoader(context: Context, private val store: PairingStore) {
     fun cached(key: String): ImageBitmap? = memory.get(key)
 
     /** `null` = no hay imagen (o no se pudo conseguir ahora: sin escritorio al alcance). `sampleUuid` es una pista del álbum/artista. */
-    suspend fun load(key: String, sampleUuid: String, artist: Boolean): ImageBitmap? = withContext(Dispatchers.IO) {
-        memory.get(key) ?: fromDisk(key) ?: fromServer(key, sampleUuid, artist)
-    }
+    suspend fun load(key: String, sampleUuid: String, artist: Boolean, maxPx: Int = THUMB_PX, square: Boolean = true): ImageBitmap? =
+        withContext(Dispatchers.IO) {
+            memory.get(key) ?: fromDisk(key) ?: fromServer(key, sampleUuid, artist, maxPx, square)
+        }
 
     private fun fromDisk(key: String): ImageBitmap? {
         val file = File(dir, "$key.jpg")
@@ -44,7 +45,7 @@ class CoverLoader(context: Context, private val store: PairingStore) {
         return image
     }
 
-    private suspend fun fromServer(key: String, sampleUuid: String, artist: Boolean): ImageBitmap? {
+    private suspend fun fromServer(key: String, sampleUuid: String, artist: Boolean, maxPx: Int, square: Boolean): ImageBitmap? {
         val marker = File(dir, "$key.none")
         if (marker.isFile && !CoverKeys.markerExpired(System.currentTimeMillis() - marker.lastModified())) return null
         val pairing = store.load() ?: return null
@@ -55,7 +56,7 @@ class CoverLoader(context: Context, private val store: PairingStore) {
                     marker.writeText("")   // el escritorio no tiene imagen: no se vuelve a preguntar hasta que caduque
                     null
                 } else {
-                    saveThumbnail(bytes, File(dir, "$key.jpg"))
+                    saveImage(bytes, File(dir, "$key.jpg"), maxPx, square)
                     marker.delete()
                     fromDisk(key)
                 }
@@ -67,28 +68,46 @@ class CoverLoader(context: Context, private val store: PairingStore) {
         }
     }
 
-    /** Decodifica reducida, recorta al cuadrado centrado, escala a [THUMB_PX] y guarda como JPEG (escritura atómica). */
-    private fun saveThumbnail(bytes: ByteArray, target: File) {
+    /**
+     * Decodifica reducida, escala para que el lado mayor no pase de `maxPx` y guarda como JPEG (escritura atómica). Con `square`
+     * (miniaturas) recorta antes al cuadrado centrado; sin él (la foto grande del artista) conserva las proporciones.
+     */
+    private fun saveImage(bytes: ByteArray, target: File, maxPx: Int, square: Boolean) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("imagen no válida")
-        val options = BitmapFactory.Options().apply { inSampleSize = CoverKeys.sampleSize(bounds.outWidth, bounds.outHeight, THUMB_PX) }
+        val options = BitmapFactory.Options().apply { inSampleSize = CoverKeys.sampleSize(bounds.outWidth, bounds.outHeight, maxPx) }
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: throw IOException("imagen ilegible")
-        val side = minOf(decoded.width, decoded.height)
-        val square = Bitmap.createBitmap(decoded, (decoded.width - side) / 2, (decoded.height - side) / 2, side, side)
-        val thumb = if (side > THUMB_PX) Bitmap.createScaledBitmap(square, THUMB_PX, THUMB_PX, true) else square
+        val cropped = if (square) {
+            val side = minOf(decoded.width, decoded.height)
+            Bitmap.createBitmap(decoded, (decoded.width - side) / 2, (decoded.height - side) / 2, side, side)
+        } else {
+            decoded
+        }
+        val longest = maxOf(cropped.width, cropped.height)
+        val scaled = if (longest > maxPx) {
+            val factor = maxPx.toFloat() / longest
+            Bitmap.createScaledBitmap(cropped, (cropped.width * factor).toInt().coerceAtLeast(1), (cropped.height * factor).toInt().coerceAtLeast(1), true)
+        } else {
+            cropped
+        }
         val temp = File(target.parentFile, target.name + ".tmp")
-        temp.outputStream().use { thumb.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
+        temp.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
         if (!temp.renameTo(target)) {
             temp.delete()
-            throw IOException("no se pudo guardar la miniatura")
+            throw IOException("no se pudo guardar la imagen")
         }
     }
 
-    private companion object {
+    companion object {
+        /** Lado de las miniaturas (recortadas al cuadrado). */
         const val THUMB_PX = 320
-        const val JPEG_QUALITY = 85
-        const val MEMORY_BYTES = 24 * 1024 * 1024
-        const val PARALLEL_DOWNLOADS = 4
+
+        /** Lado mayor de la foto grande de un artista (sin recortar). */
+        const val LARGE_PX = 1000
+
+        private const val JPEG_QUALITY = 85
+        private const val MEMORY_BYTES = 24 * 1024 * 1024
+        private const val PARALLEL_DOWNLOADS = 4
     }
 }

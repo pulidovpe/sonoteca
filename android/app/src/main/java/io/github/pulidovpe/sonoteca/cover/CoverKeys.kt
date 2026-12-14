@@ -20,6 +20,9 @@ object CoverKeys {
     /** Clave de archivo de la imagen de un artista de álbum. */
     fun artist(name: String): String = "ar-" + sha1(name)
 
+    /** Clave de la versión GRANDE de una imagen (la miniatura y la grande se guardan por separado). */
+    fun large(key: String): String = "$key-l"
+
     /** Mayor potencia de 2 con la que el lado corto sigue siendo al menos `target` (para decodificar sin gastar memoria de más). */
     fun sampleSize(width: Int, height: Int, target: Int): Int {
         var size = 1

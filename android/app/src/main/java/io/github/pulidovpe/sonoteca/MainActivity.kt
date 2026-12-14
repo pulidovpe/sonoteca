@@ -98,6 +98,8 @@ import io.github.pulidovpe.sonoteca.ui.PlaylistCollage
 import io.github.pulidovpe.sonoteca.ui.MiniPlayerBar
 import io.github.pulidovpe.sonoteca.ui.NowPlayingSheet
 import io.github.pulidovpe.sonoteca.ui.PlayerCover
+import io.github.pulidovpe.sonoteca.artists.ArtistInfo
+import io.github.pulidovpe.sonoteca.ui.ArtistHeader
 import io.github.pulidovpe.sonoteca.ui.LibraryKeys
 import io.github.pulidovpe.sonoteca.ui.ViewIcons
 import io.github.pulidovpe.sonoteca.ui.VerifiedBadge
@@ -315,6 +317,7 @@ fun SonotecaApp(viewModel: MainViewModel, onBeforePlay: () -> Unit, onDeleteRequ
                             onBeforePlay()
                             viewModel.playTracks(list, index)
                         },
+                        loadArtistInfo = viewModel::artistInfoFor,
                         covers = viewModel.covers,
                         loadSamples = viewModel::playlistCovers,
                         grid = gridView,
@@ -680,6 +683,7 @@ private fun DownloadedTab(
     onShow: (Int, String, String) -> Unit,
     onCloseDetail: () -> Unit,
     onPlayTracks: (List<PlayableTrack>, Int) -> Unit,
+    loadArtistInfo: suspend (String) -> ArtistInfo?,
     covers: CoverLoader,
     loadSamples: suspend (String) -> List<CoverSample>,
     grid: Boolean,
@@ -721,6 +725,12 @@ private fun DownloadedTab(
         } else if ((tab == 1 && detailKind == 1) || (tab == 2 && detailKind == 2)) {
             // «Ir al artista» / «Ir al álbum»: solo las canciones descargadas de ese artista o álbum
             val shown = if (detailKind == 1) TrackGroups.ofArtist(playable, detailArtist) else TrackGroups.ofAlbum(playable, detailArtist, detailAlbum)
+            // la vista de un ARTISTA lleva arriba su foto grande y su biografía; la de un álbum, no
+            val artistHeader: (@Composable () -> Unit)? = if (detailKind == 1) {
+                { ArtistHeader(detailArtist, shown.firstOrNull()?.uuid.orEmpty(), covers, loadArtistInfo) }
+            } else {
+                null
+            }
             TrackGroupView(
                 title = if (detailKind == 1) detailArtist.ifEmpty { "(sin artista)" } else detailAlbum.ifEmpty { "(sin álbum)" },
                 subtitle = (if (detailKind == 1) "" else detailArtist.ifEmpty { "(sin artista)" } + " · ") + SyncText.pick(shown.size, "1 canción descargada", "${shown.size} canciones descargadas"),
@@ -734,6 +744,7 @@ private fun DownloadedTab(
                 onShow = onShow,
                 nowPlayingUuid = nowPlayingUuid,
                 isPlaying = isPlaying,
+                header = artistHeader,
                 modifier = Modifier.weight(1f),
             )
         } else if (tab != 0) {
@@ -986,6 +997,7 @@ private fun TrackGroupView(
     onShow: (Int, String, String) -> Unit,
     nowPlayingUuid: String?,
     isPlaying: Boolean,
+    header: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
@@ -1005,6 +1017,7 @@ private fun TrackGroupView(
             Text("Ya no hay canciones descargadas aquí.", modifier = Modifier.padding(vertical = 12.dp))
         } else {
             LazyColumn(modifier = Modifier.weight(1f)) {
+                if (header != null) item(key = "header") { header() }
                 groups.forEach { (album, list) ->
                     if (byAlbum) {
                         item(key = "album-$album") {

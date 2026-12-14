@@ -48,6 +48,14 @@ class CoverKeysTest {
     }
 
     @Test
+    fun theLargeVersionOfAnImageHasItsOwnKey() {
+        val thumb = CoverKeys.artist("Juanes")
+        assertEquals("$thumb-l", CoverKeys.large(thumb))
+        assertNotEquals(thumb, CoverKeys.large(thumb))
+        assertNotEquals(CoverKeys.large(CoverKeys.artist("Juanes")), CoverKeys.large(CoverKeys.artist("Mana")))
+    }
+
+    @Test
     fun aNoCoverMarkerExpiresAfterADay() {
         assertFalse(CoverKeys.markerExpired(0))
         assertFalse(CoverKeys.markerExpired(CoverKeys.MARKER_TTL_MS))

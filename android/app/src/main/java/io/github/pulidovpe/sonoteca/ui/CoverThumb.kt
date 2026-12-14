@@ -34,12 +34,14 @@ fun CoverThumb(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(6.dp),
     colored: Boolean = true,
+    maxPx: Int = CoverLoader.THUMB_PX,
+    square: Boolean = true,
 ) {
     // El estado se reinicia cuando cambia la clave (si no, al pasar de una canción a otra se quedaría la portada anterior:
     // `produceState` conserva su valor al cambiar de clave).
     var image by remember(key, sampleUuid) { mutableStateOf(loader.cached(key)) }
     LaunchedEffect(key, sampleUuid) {
-        if (image == null && sampleUuid.isNotEmpty()) image = loader.load(key, sampleUuid, artist)
+        if (image == null && sampleUuid.isNotEmpty()) image = loader.load(key, sampleUuid, artist, maxPx, square)
     }
     // lo que aún falta por descargar se ve en escala de grises; lo descargado, en color
     val filter = remember(colored) { if (colored) null else ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
