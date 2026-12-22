@@ -5,6 +5,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 [versionado semántico](https://semver.org/lang/es/) mientras esté en alfa (0.x: la interfaz y la base de
 datos pueden cambiar entre versiones; la base se migra sola con `PRAGMA user_version`).
 
+## [Sin publicar]
+**Android: firma de la APK de release.** Se numerará al publicar.
+- **Firma de la APK de release, parte Android.** `android/app/build.gradle.kts` firma `assembleRelease` solo si el entorno trae `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD`; sin ellas compila sin firmar, como antes (la depuración no cambia). Las claves **nunca** van en el repositorio: las pone la CI de release desde los secretos de GitHub.
+  - **La versión de la app sale ahora de `src/sonoteca/__init__.py`** (una sola fuente con el escritorio): `versionName` = «1.0.30» y `versionCode` = mayor·10000 + menor·100 + parche (1.0.30 → 10030). Antes eran `1` y «1.0» fijos. **Consecuencia**: Android no deja instalar una compilación con `versionCode` menor que la instalada, así que volver a una compilación antigua exige desinstalar (y se pierden los datos locales). Sin el archivo de versión (p. ej. se abre solo `android/`): 0.0.0 y `versionCode` 1, para que siga compilando.
+  - `docs/FIRMA_ANDROID.md`: cómo crear la clave (una sola vez, con copia en dos sitios), los secretos, probar la firma en local, verificarla con `apksigner` e instalar (la firma de release **no** es la de depuración: hay que desinstalar la app de Android Studio la primera vez).
+  - Verificado aquí: la expresión que lee la versión, ejecutada con el compilador real de Kotlin (8 comprobaciones: 1.0.30 → 10030, 1.1.0 → 10100, formato inválido, sin archivo…) y la sintaxis del `.kts`. **SIN ejecutar Gradle**: `assembleRelease` (con R8 activo) **no se había ejecutado nunca**, ni firmado, ni instalado.
+  - Falta (otro agente): `:app:assembleRelease` sin firmar en `android.yml` y el trabajo de release firmado en `build.yml`; pedido en `PEDIDO_FIRMA_APK_PARA_AGENTE_CI.md`.
+
 ## [1.0.30] - 2026-12-09
 **Letras y traducciones en el móvil — parte 1: el servidor** (petición de Pablo: letras, y también las traducciones). El móvil aún no las usa: esta entrega solo prepara el servidor.
 - **Decisión de diseño**: el móvil **no vuelve a leer el LRC**. El servidor manda las líneas ya armadas como las arma el escritorio (`core.lyrics.build_lines`) y las traducciones alineadas línea por línea con ellas; así no puede desalinear una traducción por interpretar el LRC distinto, y no hay que reescribir y mantener un segundo lector en Kotlin.
