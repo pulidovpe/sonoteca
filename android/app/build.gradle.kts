@@ -54,9 +54,12 @@ android {
     buildTypes {
         release {
             if (canSignRelease) signingConfig = signingConfigs.getByName("release")
+            // R8 DESACTIVADO en la release. Con `optimization { enable = true; packageScope = … }` la app se cerraba nada más abrirla:
+            // `IllegalAccessError: Class kotlin.collections.g extended by class sq is inaccessible` al inicializar androidx.startup (R8 renombra
+            // clases de androidx/kotlin a paquetes distintos y rompe el acceso entre ellas). El APK pesa más, pero arranca. Volver a activarlo
+            // exige probarlo en el teléfono cambio a cambio (reglas de conservación), no solo compilarlo.
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                enable = false
             }
         }
     }
