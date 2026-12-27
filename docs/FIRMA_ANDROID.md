@@ -34,15 +34,26 @@ Los tres últimos piden el valor por teclado (no queda en el historial del termi
 ## 3. Probar la firma en local (opcional)
 ```bash
 cd android
-export ANDROID_KEYSTORE_PATH="$HOME/sonoteca-release.jks" ANDROID_KEY_ALIAS="sonoteca"
+export ANDROID_KEYSTORE_PATH="$HOME/sonoteca-release.jks"
+export ANDROID_KEY_ALIAS="sonoteca"
 read -s "ANDROID_KEYSTORE_PASSWORD?Contraseña del almacén: "; export ANDROID_KEYSTORE_PASSWORD
 read -s "ANDROID_KEY_PASSWORD?Contraseña de la clave: "; export ANDROID_KEY_PASSWORD
+for v in ANDROID_KEYSTORE_PATH ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do printenv $v > /dev/null && echo "$v: exportada" || echo "$v: FALTA"; done
 ./gradlew :app:assembleRelease
+ls -l app/build/outputs/apk/release/
 ```
-(`read -s "VAR?texto"` es de zsh.) Para comprobar la firma del APK resultante:
+- **Cada variable lleva su propio `export`.** Una variable sin `export` no llega a Gradle: la release sale **sin firmar** y el único aviso es que
+  en la carpeta solo aparece `app-release-unsigned.apk`, sin `app-release.apk`.
+- El bucle comprueba que las cuatro están exportadas (no imprime sus valores).
+- `read -s "VAR?texto"` es de zsh.
+
+Para comprobar la firma del APK resultante (`app-release.apk`, **no** el «unsigned»):
 ```bash
-~/Library/Android/sdk/build-tools/<versión>/apksigner verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+BT=$(ls -d ~/Library/Android/sdk/build-tools/* | sort -V | tail -1)
+"$BT/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk | head -12
 ```
+Debe decir `Verifies` y mostrar **tus** datos en `Signer #1 certificate DN` (los que pusiste en `keytool`), no «Android Debug». La carpeta de `build-tools`
+se llama como la versión del SDK (p. ej. `36.0.0`), **no** como la versión de la app.
 
 ## 4. Instalar la APK firmada en el móvil
 La firma de la release **no es la de depuración**, así que Android no deja instalarla encima de la app de Android Studio:
