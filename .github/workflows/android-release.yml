@@ -1,0 +1,198 @@
+name: Android Release
+
+# Compila la APK de RELEASE de Android, la FIRMA con la clave de release (secretos de GitHub), la COMPRUEBA y, con un tag v*,
+# la adjunta al release. Va aparte de build.yml (escritorio) para no tocarlo: si el release ya existe, la APK se añade; si no,
+# se crea y build.yml lo completa después (sus notas). Con lanzamiento manual sin `release_tag` solo se sube como artefacto (prueba).
+#
+# Seguridad: solo el trabajo `build` ve los secretos y NO puede escribir en el release; el que publica (`publish`) puede
+# escribir pero no ve ningún secreto. Nunca corre en pull requests (solo tags y lanzamiento manual).
+# ATENCIÓN: que este trabajo salga en verde prueba que la APK compila y está bien firmada, NO que la app arranque
+# (R8 compilaba bien y la app se cerraba al abrirla). Abre la APK en un teléfono antes de anunciarla.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Rama, tag o commit a compilar (vacío = el elegido arriba)'
+        required: false
+        default: ''
+        type: string
+      release_tag:
+        description: 'Opcional: tag (ej. v1.1.0) en cuyo release adjuntar la APK. Vacío = solo artefacto, sin publicar.'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: APK de release firmado
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Comprobar que existe el proyecto Gradle
+        run: |
+          for f in android/gradlew android/settings.gradle.kts android/gradle/wrapper/gradle-wrapper.jar; do
+            [ -e "$f" ] || { echo "::error::Falta $f en esta ref: el proyecto Android no está completo en git."; exit 1; }
+          done
+
+      # Falla pronto si el tag no corresponde a `__version__` (misma regla que build.yml): el APK lleva esa versión.
+      - name: Verificar que el tag coincide con la versión
+        shell: python
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          import os, re, sys
+
+          tag = os.environ["RELEASE_TAG"] or (os.environ["REF_NAME"] if os.environ["REF_TYPE"] == "tag" else "")
+          if not tag:
+              print("Sin tag: se compila sin publicar, no hay nada que verificar.")
+              sys.exit(0)
+          code = open("src/sonoteca/__init__.py", encoding="utf-8").read()
+          found = re.search(r"""__version__\s*=\s*["'](\d+\.\d+\.\d+)["']""", code)
+          if not found:
+              print("::error::No se encontró __version__ en src/sonoteca/__init__.py")
+              sys.exit(1)
+          version = found.group(1)
+          wanted = tag.lstrip("vV")
+          if wanted != version and not wanted.startswith(version + "-"):
+              print(f"::error::El tag {tag} no coincide con __version__ = {version}. Sube la versión o corrige el tag.")
+              sys.exit(1)
+          print(f"OK: tag {tag} y __version__ {version} coinciden")
+
+      # El proyecto fija JDK 25 en android/gradle/gradle-daemon-jvm.properties (toolchainVersion=25).
+      - name: JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      # Instala cmdline-tools y ACEPTA las licencias; la plataforma y las build-tools (con apksigner y aapt2) las descarga AGP al compilar.
+      - name: Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: false
+
+      - name: Validar el Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
+      # Sin los cuatro secretos la release saldría SIN FIRMAR sin ningún error: mejor parar aquí, con el nombre del que falta.
+      - name: Comprobar los secretos de firma
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=0
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Falta el secreto $name (Settings > Secrets and variables > Actions)"
+              missing=1
+            fi
+          done
+          [ "$missing" = "0" ]
+
+      # La clave se decodifica FUERA del repositorio (en la carpeta temporal del runner) y se borra al terminar.
+      - name: Preparar la clave de firma
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sonoteca-release.jks"
+          test -s "$RUNNER_TEMP/sonoteca-release.jks"
+
+      # Las variables solo existen en este paso. Sin R8 (ver android/app/build.gradle.kts).
+      - name: Compilar y firmar la release
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/sonoteca-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Borrar la clave de firma
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sonoteca-release.jks"
+
+      # Firma válida, certificado de release (no el de depuración), paquete y versión correctos. Deja la APK con su nombre final.
+      - name: Comprobar la firma y la versión
+        run: python3 .github/scripts/verify_apk.py android/app/build/outputs/apk/release/app-release.apk --out dist
+
+      - name: Subir la APK firmada
+        uses: actions/upload-artifact@v7
+        with:
+          name: sonoteca-android
+          path: |
+            dist/Sonoteca-*-android.apk
+            dist/Sonoteca-*-android.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  # Solo con tag o con release_tag. Escribe en el release pero NO ve ningún secreto.
+  publish:
+    name: Adjuntar la APK al release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Descargar la APK
+        uses: actions/download-artifact@v8
+        with:
+          name: sonoteca-android
+          path: release_files
+
+      # build.yml (escritorio) corre en paralelo y también crea o completa el release: si ya existe se añade la APK; si no, se crea
+      # (build.yml pondrá después las notas) y, si justo lo crea el otro, se reintenta como «añadir».
+      - name: Adjuntar al release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          ls -lh release_files
+          if [[ "$TAG" == *-* || "${TAG#v}" == 0.* ]]; then
+            KIND=(--prerelease)
+          else
+            KIND=(--prerelease=false --latest)
+          fi
+          for attempt in 1 2 3 4 5 6; do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$TAG" release_files/* --repo "$GITHUB_REPOSITORY" --clobber && exit 0
+            else
+              gh release create "$TAG" release_files/* \
+                --repo "$GITHUB_REPOSITORY" \
+                --title "Sonoteca $TAG" \
+                --notes "Consulta los cambios de esta versión en el Changelog." \
+                "${KIND[@]}" && exit 0
+            fi
+            echo "Intento $attempt sin éxito; se reintenta en 10 s"
+            sleep 10
+          done
+          echo "::error::No se pudo adjuntar la APK al release $TAG"
+          exit 1
